@@ -1,0 +1,2 @@
+import {defineConfig} from '@playwright/test'
+export default defineConfig({testDir:'./tests',workers:1,use:{baseURL:'http://127.0.0.1:47822',headless:true,launchOptions:{executablePath:process.env.MWS_BROWSER_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'},viewport:{width:1440,height:1000}},webServer:{command:'bash scripts/test-server.sh',url:'http://127.0.0.1:47822/api/health',reuseExistingServer:false,timeout:120000}})

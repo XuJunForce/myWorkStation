@@ -1,0 +1,13 @@
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {createPortal} from 'react-dom'
+import type {Editor} from '@tiptap/core'
+import {readSourceBlocks,sourceBlockIndex} from './blockMovement'
+import {logicalBlockPosition} from './SourceNesting'
+import {sourceCanFold,toggleSourceFold} from './SourceFolding'
+import './blockFolds.css'
+export function BlockFolds({editor}:{editor:Editor}){
+ const [hover,setHover]=useState<number|null>(null),[version,setVersion]=useState(0),portal=useRef<HTMLDivElement>(null),doc=editor.state.doc,entries=useMemo(()=>sourceBlockIndex(readSourceBlocks(doc),true).filter(x=>sourceCanFold(x.block,x.chain)),[doc])
+ useEffect(()=>{const refresh=()=>setVersion(v=>v+1),over=(event:PointerEvent)=>{const el=event.target as Element;if(portal.current?.contains(el))return;if(!editor.view.dom.contains(el)){setHover(null);return}const block=el.closest('p,h1,h2,h3,h4,h5');if(!block){setHover(null);return}try{const raw=editor.view.posAtDOM(block,0),$raw=editor.state.doc.resolve(raw);setHover(logicalBlockPosition(editor.state.doc,$raw.depth?$raw.before($raw.depth):raw))}catch{setHover(null)}};editor.on('transaction',refresh);document.addEventListener('pointerover',over);window.addEventListener('scroll',refresh,true);window.addEventListener('resize',refresh);const resize=new ResizeObserver(refresh);resize.observe(editor.view.dom);return()=>{editor.off('transaction',refresh);document.removeEventListener('pointerover',over);window.removeEventListener('scroll',refresh,true);window.removeEventListener('resize',refresh);resize.disconnect()}},[editor])
+ const pane=editor.view.dom.closest('.document-scroll')?.getBoundingClientRect();if(!pane||editor.view.dom.dataset.blockDragging==='true')return null
+ return createPortal(<div ref={portal} className="source-fold-buttons" data-fold-version={version}>{entries.filter(({block:b})=>b.folded||editor.isEditable&&b.id===hover).map(({block:b,parent})=>{const dom=editor.view.nodeDOM(b.head);if(!(dom instanceof HTMLElement))return null;const r=dom.getBoundingClientRect();if(!r.height||r.bottom<pane.top||r.top>pane.bottom)return null;const line=parseFloat(getComputedStyle(dom).lineHeight)||parseFloat(getComputedStyle(dom).fontSize)*1.5,label=b.node.textContent||'空段落';return <button key={(b.list?.item||b.node).attrs.blockUid||b.id} className={'source-fold-button '+(b.folded?'folded':'')} aria-label={(b.folded?'展开 ':'收起 ')+label} aria-expanded={!b.folded} title={b.folded?'展开':'收起'} style={{left:r.left-(parent?.kind==='blockquote'?34:20),top:r.top+(line-16)/2,width:parent?.kind==='column'?16:18}} onMouseDown={e=>{e.preventDefault();e.stopPropagation();toggleSourceFold(editor,b.id)}}><span/></button>})}</div>,document.body)
+}

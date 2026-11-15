@@ -1,0 +1,2 @@
+.source-document .writing-area table[data-sticky-header=true]>tbody>tr:first-child>:is(td,th){transform:translateY(var(--table-header-shift,0px));position:relative;z-index:6;background-color:var(--token-table-header,#f2f3f5)}.table-header-mask{position:fixed;pointer-events:none;background:var(--document-paper,var(--page));z-index:5;user-select:none}.table-header-mask[hidden]{display:none}
+

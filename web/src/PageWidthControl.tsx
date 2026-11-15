@@ -1,0 +1,12 @@
+import {useContext,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {createPortal} from 'react-dom'
+import {ArrowLeftRight,ChevronRight} from 'lucide-react'
+import {SubmenuContext} from './MoreMenu'
+import type {PageWidth} from './DocumentLayout'
+export function PageWidthControl({width='standard',onChange}:{width?:PageWidth;onChange:(width:PageWidth)=>Promise<void>}){
+ const ctx=useContext(SubmenuContext),open=ctx.active==='width',setOpen=(value:boolean)=>ctx.setActive(value?'width':null)
+ const trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null),[at,setAt]=useState({left:0,top:0}),[busy,setBusy]=useState(false)
+ useLayoutEffect(()=>{if(open){const r=trigger.current!.getBoundingClientRect();setAt({left:r.right+244<window.innerWidth?r.right+7:Math.max(8,r.left-245),top:Math.min(r.top-7,window.innerHeight-144)})}},[open])
+ useEffect(()=>{if(!open)return;const outside=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node)&&!trigger.current?.contains(e.target as Node))setOpen(false)};const resize=()=>setOpen(false);document.addEventListener('pointerdown',outside);window.addEventListener('resize',resize);return()=>{document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize)}},[open])
+ return <><button ref={trigger} data-submenu-trigger aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)} onMouseEnter={()=>setOpen(true)} onKeyDown={e=>{if(e.key==='ArrowRight'){e.preventDefault();setOpen(true);requestAnimationFrame(()=>panel.current?.querySelector<HTMLButtonElement>('button')?.focus())}}}><ArrowLeftRight size={16}/>页宽设置<ChevronRight size={13} style={{marginLeft:'auto'}}/></button>{open&&createPortal(<div ref={panel} className="width-panel" role="dialog" aria-label="页宽设置" data-document-menu-trigger data-submenu-panel style={at} onKeyDown={e=>{if(e.key==='Escape'||e.key==='ArrowLeft'){e.stopPropagation();setOpen(false);trigger.current?.focus()}}}><p>为当前窗口选择合适页宽</p><div className="width-options" role="radiogroup" aria-label="页宽">{(['standard','wide','full'] as const).map((value,i)=><button key={value} role="radio" aria-checked={width===value} disabled={busy} onClick={()=>{setBusy(true);void onChange(value).then(()=>setOpen(false)).finally(()=>setBusy(false))}}><span>{[0,1,2,3].map(n=><i key={n} style={{width:[20,28,38][i]}}/>)}</span>{['默认','较宽','全宽'][i]}</button>)}</div></div>,document.body)}</>
+}
