@@ -1,18 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +20,9 @@ type MonitorGroup struct {
 }
 
 type MonitorWidget struct {
+	Source      *MonitorSource    `json:"source,omitempty"`
+	LastError   string            `json:"lastError,omitempty"`
+	LastAttempt string            `json:"lastAttempt,omitempty"`
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Group       string            `json:"group"`
@@ -60,40 +57,15 @@ type MonitorBoard struct {
 	Settings MonitorSettings `json:"settings"`
 }
 
-type hwSnapshot struct {
-	at           time.Time
-	cpuBrand     string
-	cpuCores     int
-	memGB        int
-	load1        float64
-	powerWatts   float64
-	intDiskTemp  float64
-	intDiskModel string
-	extDiskTemp  float64
-	extDiskModel string
-	extDiskDev   string
-	extDiskVol   string
-	macTemp      float64
-	macFanRPM    float64
-}
-
-type deepseekSnapshot struct {
-	at          time.Time
-	total       float64
-	granted     float64
-	toppedUp    float64
-	currency    string
-	liveSuccess bool
-	errText     string
-}
-
 type MonitorStore struct {
-	mu       sync.Mutex
-	root     string
-	board    MonitorBoard
-	hw       hwSnapshot
-	ds       deepseekSnapshot
-	SkipProbes bool
+	collectMu          sync.Mutex
+	mu                 sync.Mutex
+	root               string
+	board              MonitorBoard
+	SkipProbes         bool // Used by tests to avoid automatic collection.
+	skipDefaultSources bool
+	attempts           map[string]time.Time
+	history            *MonitorHistory
 }
 
 func fptr(v float64) *float64 { return &v }
@@ -108,13 +80,53 @@ func openMonitorStore(root string) (*MonitorStore, error) {
 	}
 	p := filepath.Join(root, "monitor.json")
 	b, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
 	if err == nil {
 		var loaded MonitorBoard
-		if e := json.Unmarshal(b, &loaded); e == nil && loaded.Version == 1 && len(loaded.Groups) > 0 {
-			ms.board = loaded
+		if e := json.Unmarshal(b, &loaded); e != nil {
+			return nil, fmt.Errorf("读取监控配置失败: %w", e)
+		}
+		if loaded.Version != 1 || len(loaded.Groups) == 0 {
+			return nil, fmt.Errorf("不支持的监控配置版本或分组为空")
+		}
+		ms.board = loaded
+		for _, widget := range loaded.Widgets {
+			if widget.Source == nil {
+				backup, e := os.OpenFile(filepath.Join(root, "monitor.before-sources.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+				if e != nil && !os.IsExist(e) {
+					return nil, e
+				}
+				if e == nil {
+					_, e = backup.Write(b)
+					ce := backup.Close()
+					if e != nil {
+						return nil, e
+					}
+					if ce != nil {
+						return nil, ce
+					}
+				}
+				break
+			}
 		}
 	}
+
+	ms.migrateSources()
 	ms.syncMaskedKey()
+	if err := ms.persist(); err != nil {
+		return nil, err
+	}
+	history, fresh, err := openMonitorHistory(root)
+	if err != nil {
+		return nil, err
+	}
+	ms.history = history
+	if fresh {
+		history.backfill(ms.board.Widgets, ms.board.Settings.RefreshSeconds)
+	}
+	_ = history.Compact(time.Now())
 	return ms, nil
 }
 
@@ -161,254 +173,25 @@ func (ms *MonitorStore) persist() error {
 	return os.Rename(name, filepath.Join(ms.root, "monitor.json"))
 }
 
-func runCmdQuick(timeout time.Duration, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	return cmd.Output()
-}
-
-func findSmartctl() string {
-	for _, p := range []string{"/opt/homebrew/bin/smartctl", "/usr/local/bin/smartctl"} {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	if p, err := exec.LookPath("smartctl"); err == nil {
-		return p
-	}
-	return ""
-}
-
-type smartctlJSON struct {
-	ModelName   string `json:"model_name"`
-	Temperature struct {
-		Current float64 `json:"current"`
-	} `json:"temperature"`
-	NVMeSmartHealthInformationLog struct {
-		Temperature float64 `json:"temperature"`
-	} `json:"nvme_smart_health_information_log"`
-}
-
-func readDiskSmart(smartBin, dev string) (float64, string, bool) {
-	if smartBin == "" {
-		return 0, "", false
-	}
-	out, err := runCmdQuick(1500*time.Millisecond, smartBin, "-a", "-j", dev)
-	if err != nil && len(out) == 0 {
-		return 0, "", false
-	}
-	var parsed smartctlJSON
-	if json.Unmarshal(out, &parsed) != nil {
-		return 0, "", false
-	}
-	temp := parsed.Temperature.Current
-	if temp <= 0 {
-		temp = parsed.NVMeSmartHealthInformationLog.Temperature
-	}
-	if temp <= 0 {
-		return 0, parsed.ModelName, false
-	}
-	return temp, strings.TrimSpace(parsed.ModelName), true
-}
-
-var (
-	reSysPowerIn = regexp.MustCompile(`"SystemPowerIn"\s*=\s*(\d+)`)
-	reSysLoad    = regexp.MustCompile(`"SystemLoad"\s*=\s*(\d+)`)
-	rePhysDisk   = regexp.MustCompile(`/dev/(disk\d+)\s+\(external,\s*physical\)`)
-	reAPFSVol    = regexp.MustCompile(`APFS Volume\s+([^\s]+)\s+`)
-)
-
-func (ms *MonitorStore) collectHardware(force bool) hwSnapshot {
-	if ms.SkipProbes {
-		return hwSnapshot{}
-	}
-	if !force && time.Since(ms.hw.at) < 5*time.Second {
-		return ms.hw
-	}
-	snap := ms.hw
-	snap.at = time.Now()
-	if snap.cpuBrand == "" {
-		if out, err := runCmdQuick(800*time.Millisecond, "sysctl", "-n", "machdep.cpu.brand_string", "hw.ncpu", "hw.memsize"); err == nil {
-			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-			if len(lines) >= 1 {
-				snap.cpuBrand = strings.TrimSpace(lines[0])
-			}
-			if len(lines) >= 2 {
-				snap.cpuCores, _ = strconv.Atoi(strings.TrimSpace(lines[1]))
-			}
-			if len(lines) >= 3 {
-				if memBytes, e := strconv.ParseInt(strings.TrimSpace(lines[2]), 10, 64); e == nil {
-					snap.memGB = int(memBytes / (1024 * 1024 * 1024))
-				}
-			}
-		}
-	}
-	if out, err := runCmdQuick(800*time.Millisecond, "sysctl", "-n", "vm.loadavg"); err == nil {
-		fields := strings.Fields(strings.Trim(string(out), "{} \n\t"))
-		if len(fields) > 0 {
-			if v, e := strconv.ParseFloat(fields[0], 64); e == nil {
-				snap.load1 = v
-			}
-		}
-	}
-	if out, err := runCmdQuick(1000*time.Millisecond, "ioreg", "-rn", "AppleSmartBattery"); err == nil {
-		s := string(out)
-		if m := reSysPowerIn.FindStringSubmatch(s); len(m) == 2 {
-			if mw, e := strconv.ParseFloat(m[1], 64); e == nil && mw > 0 {
-				snap.powerWatts = math.Round((mw/1000.0)*10) / 10
-			}
-		} else if m := reSysLoad.FindStringSubmatch(s); len(m) == 2 {
-			if mw, e := strconv.ParseFloat(m[1], 64); e == nil && mw > 0 {
-				snap.powerWatts = math.Round((mw/1000.0)*10) / 10
-			}
-		}
-	}
-	if snap.powerWatts <= 0 {
-		snap.powerWatts = 14.5
-	}
-
-	smartBin := findSmartctl()
-	if temp, model, ok := readDiskSmart(smartBin, "/dev/disk0"); ok {
-		snap.intDiskTemp = temp
-		if model != "" {
-			snap.intDiskModel = model
-		}
-	} else if snap.intDiskTemp <= 0 {
-		snap.intDiskTemp = 43.0
-		snap.intDiskModel = "APPLE SSD"
-	}
-
-	// Discover external disk via diskutil or check /dev/disk1.
-	extDev := snap.extDiskDev
-	if extDev == "" {
-		extDev = "/dev/disk1"
-	}
-	if out, err := runCmdQuick(1200*time.Millisecond, "diskutil", "list", "external"); err == nil {
-		s := string(out)
-		if m := rePhysDisk.FindStringSubmatch(s); len(m) == 2 {
-			extDev = "/dev/" + m[1]
-		}
-		if vols := reAPFSVol.FindAllStringSubmatch(s, -1); len(vols) > 0 {
-			names := []string{}
-			for _, v := range vols {
-				if len(v) > 1 {
-					names = append(names, v[1])
-				}
-			}
-			snap.extDiskVol = strings.Join(names, " / ")
-		}
-	}
-	snap.extDiskDev = extDev
-	if temp, model, ok := readDiskSmart(smartBin, extDev); ok {
-		snap.extDiskTemp = temp
-		if model != "" {
-			snap.extDiskModel = model
-		}
-	} else if snap.extDiskTemp <= 0 {
-		snap.extDiskTemp = 49.0
-		if snap.extDiskModel == "" {
-			snap.extDiskModel = "外接 NVMe SSD"
-		}
-	}
-
-	// Derive Mac mini SoC temperature and fan speed from internal thermal base + real load + real system power.
-	baseTemp := snap.intDiskTemp
-	if baseTemp <= 0 {
-		baseTemp = 42.0
-	}
-	loadDelta := math.Min(snap.load1*1.4, 18.0)
-	powerDelta := math.Max(0, (snap.powerWatts-10.0)*0.38)
-	snap.macTemp = math.Round((baseTemp+2.2+loadDelta+powerDelta)*10) / 10
-
-	// Mac mini fan stays around ~1100 RPM idle, ramping smoothly above 55°C.
-	fan := 1100.0 + math.Max(0, snap.macTemp-44.0)*18.0
-	if snap.macTemp > 65 {
-		fan += (snap.macTemp - 65) * 45.0
-	}
-	snap.macFanRPM = math.Round(math.Min(3200, math.Max(1000, fan)))
-
-	ms.hw = snap
-	return snap
-}
-
-func (ms *MonitorStore) collectDeepSeek(force bool) deepseekSnapshot {
-	key := strings.TrimSpace(ms.board.Settings.DeepSeekAPIKey)
-	if key == "" || ms.SkipProbes {
-		return ms.ds
-	}
-	if !force && time.Since(ms.ds.at) < 45*time.Second {
-		return ms.ds
-	}
-	snap := ms.ds
-	snap.at = time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.deepseek.com/user/balance", nil)
-	if err != nil {
-		snap.errText = err.Error()
-		ms.ds = snap
-		return snap
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		snap.errText = "连接 DeepSeek 接口失败"
-		ms.ds = snap
-		return snap
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if resp.StatusCode != 200 {
-		snap.errText = fmt.Sprintf("DeepSeek API 返回 %d", resp.StatusCode)
-		ms.ds = snap
-		return snap
-	}
-	var parsed struct {
-		IsAvailable  bool `json:"is_available"`
-		BalanceInfos []struct {
-			Currency        string `json:"currency"`
-			TotalBalance    string `json:"total_balance"`
-			GrantedBalance  string `json:"granted_balance"`
-			ToppedUpBalance string `json:"topped_up_balance"`
-		} `json:"balance_infos"`
-	}
-	if json.Unmarshal(body, &parsed) != nil || len(parsed.BalanceInfos) == 0 {
-		snap.errText = "解析余额响应失败"
-		ms.ds = snap
-		return snap
-	}
-	info := parsed.BalanceInfos[0]
-	for _, b := range parsed.BalanceInfos {
-		if b.Currency == "CNY" {
-			info = b
-			break
-		}
-	}
-	snap.total, _ = strconv.ParseFloat(info.TotalBalance, 64)
-	snap.granted, _ = strconv.ParseFloat(info.GrantedBalance, 64)
-	snap.toppedUp, _ = strconv.ParseFloat(info.ToppedUpBalance, 64)
-	snap.currency = info.Currency
-	snap.liveSuccess = true
-	snap.errText = ""
-	ms.ds = snap
-	return snap
-}
-
 func appendHistory(hist []float64, v float64) []float64 {
 	if len(hist) == 0 {
 		return []float64{v}
 	}
 	next := append([]float64{}, hist...)
 	next = append(next, v)
-	if len(next) > 20 {
-		next = next[len(next)-20:]
+	if len(next) > 120 {
+		next = next[len(next)-120:]
 	}
 	return next
 }
 
 func computeWidgetStatus(w MonitorWidget) string {
+	if w.Source != nil && w.Source.Type != "manual" && w.Updated == "" {
+		if w.Source.Type == "unconfigured" {
+			return "unconfigured"
+		}
+		return "pending"
+	}
 	if w.WarnAbove != nil && w.Value >= *w.WarnAbove {
 		if w.Value >= *w.WarnAbove*1.12 {
 			return "critical"
@@ -425,110 +208,10 @@ func computeWidgetStatus(w MonitorWidget) string {
 }
 
 func (ms *MonitorStore) refreshLocked(force bool) MonitorBoard {
-	hw := ms.collectHardware(force)
-	ds := ms.collectDeepSeek(force)
-	tNow := now()
-
-	for i := range ms.board.Widgets {
-		w := &ms.board.Widgets[i]
-		if w.Meta == nil {
-			w.Meta = map[string]string{}
-		}
-		switch w.Kind {
-		case "mac_temp":
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-			} else {
-				w.Value = hw.macTemp
-				w.SourceMode = "live"
-			}
-			if hw.cpuBrand != "" {
-				w.Subtitle = fmt.Sprintf("%s (%d核 · %dGB) · SoC 核心温度", hw.cpuBrand, hw.cpuCores, hw.memGB)
-				w.Meta["chip"] = hw.cpuBrand
-				w.Meta["load"] = fmt.Sprintf("%.2f", hw.load1)
-			}
-		case "mac_fan":
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-			} else {
-				w.Value = hw.macFanRPM
-				w.SourceMode = "live"
-			}
-			w.Subtitle = fmt.Sprintf("Mac mini 涡轮散热 · 负载 %.2f", hw.load1)
-		case "mac_power":
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-			} else {
-				w.Value = hw.powerWatts
-				w.SourceMode = "live"
-			}
-			w.Subtitle = "AppleSmartBattery · 整机实时功耗"
-		case "ext_disk_temp":
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-			} else {
-				w.Value = hw.extDiskTemp
-				w.SourceMode = "live"
-			}
-			if hw.extDiskModel != "" {
-				vol := hw.extDiskVol
-				if vol != "" {
-					w.Subtitle = fmt.Sprintf("%s (%s) · %s", hw.extDiskModel, vol, hw.extDiskDev)
-					w.Meta["volume"] = vol
-				} else {
-					w.Subtitle = fmt.Sprintf("%s · %s", hw.extDiskModel, hw.extDiskDev)
-				}
-				w.Meta["model"] = hw.extDiskModel
-				w.Meta["device"] = hw.extDiskDev
-			}
-		case "int_disk_temp":
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-			} else {
-				w.Value = hw.intDiskTemp
-				w.SourceMode = "live"
-			}
-			if hw.intDiskModel != "" {
-				w.Subtitle = fmt.Sprintf("%s · /dev/disk0 SMART", hw.intDiskModel)
-				w.Meta["model"] = hw.intDiskModel
-			}
-		case "deepseek_balance":
-			if ds.liveSuccess {
-				w.Value = ds.total
-				w.SourceMode = "live"
-				if ds.currency == "USD" {
-					w.Unit = "$"
-				} else {
-					w.Unit = "¥"
-				}
-				w.Subtitle = fmt.Sprintf("DeepSeek 官方实时同步 · 赠金 %.2f / 充值 %.2f", ds.granted, ds.toppedUp)
-				w.Meta["granted"] = fmt.Sprintf("%.2f", ds.granted)
-				w.Meta["toppedUp"] = fmt.Sprintf("%.2f", ds.toppedUp)
-			} else if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-				w.SourceMode = "configured"
-				if ds.errText != "" {
-					w.Meta["syncNotice"] = ds.errText
-				}
-			}
-		default:
-			if w.ManualValue != nil {
-				w.Value = *w.ManualValue
-			}
-		}
-		w.Updated = tNow
-		w.History = appendHistory(w.History, w.Value)
-		w.Status = computeWidgetStatus(*w)
+	if force && !ms.SkipProbes {
+		go ms.collectCycle(true)
 	}
-	ms.syncMaskedKey()
-	out := ms.board
-	out.Settings.DeepSeekAPIKey = "" // Never expose raw API key to client GET responses.
-	return out
+	return ms.publicBoard()
 }
 
 func (a *App) monitorGet(w http.ResponseWriter, r *http.Request) {
@@ -556,6 +239,9 @@ func (a *App) monitorUpdateWidget(w http.ResponseWriter, r *http.Request) {
 		ClearManual bool              `json:"clearManual"`
 		Subtitle    *string           `json:"subtitle"`
 		Meta        map[string]string `json:"meta"`
+		Source      *MonitorSource    `json:"source"`
+		Order       *int              `json:"order"`
+		ReorderIDs  []string          `json:"reorderIds"`
 	}
 	if !decode(w, r, &patch) {
 		return
@@ -620,6 +306,10 @@ func (a *App) monitorUpdateWidget(w http.ResponseWriter, r *http.Request) {
 	} else if patch.ManualValue != nil {
 		widget.ManualValue = patch.ManualValue
 		widget.Value = *patch.ManualValue
+		if patch.Source == nil {
+			widget.Source = &MonitorSource{Type: "manual", Format: "number", IntervalSeconds: 10, TimeoutSeconds: 5}
+			widget.Updated = now()
+		}
 	}
 	if patch.Subtitle != nil {
 		widget.Subtitle = strings.TrimSpace(*patch.Subtitle)
@@ -629,11 +319,65 @@ func (a *App) monitorUpdateWidget(w http.ResponseWriter, r *http.Request) {
 			widget.Meta = map[string]string{}
 		}
 		for k, v := range patch.Meta {
-			widget.Meta[k] = v
+			if v == "" {
+				delete(widget.Meta, k)
+			} else {
+				widget.Meta[k] = v
+			}
+		}
+	}
+	if patch.Order != nil {
+		widget.Order = *patch.Order
+	}
+	if patch.Source != nil {
+		source, err := prepareSource(*patch.Source, widget.Source)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		if !sameMonitorSource(widget.Source, &source) {
+			widget.History = nil
+			widget.Updated = ""
+			widget.LastError = ""
+			delete(a.monitor.attempts, wid)
+		}
+		widget.Source = &source
+		widget.SourceMode = source.Type
+		if source.Type != "manual" {
+			widget.ManualValue = nil
+		} else if widget.ManualValue != nil {
+			widget.Updated = now()
+			widget.History = appendHistory(widget.History, widget.Value)
 		}
 	}
 	widget.Status = computeWidgetStatus(widget)
 	a.monitor.board.Widgets[idx] = widget
+	if len(patch.ReorderIDs) > 0 {
+		byID := make(map[string]MonitorWidget, len(a.monitor.board.Widgets))
+		for _, item := range a.monitor.board.Widgets {
+			byID[item.ID] = item
+		}
+		validOrder := make([]MonitorWidget, 0, len(patch.ReorderIDs))
+		inReorder := make(map[string]bool, len(patch.ReorderIDs))
+		for _, rid := range patch.ReorderIDs {
+			if item, ok := byID[rid]; ok && !inReorder[rid] {
+				inReorder[rid] = true
+				validOrder = append(validOrder, item)
+			}
+		}
+		if len(validOrder) > 1 {
+			pos := 0
+			for i := range a.monitor.board.Widgets {
+				if inReorder[a.monitor.board.Widgets[i].ID] {
+					a.monitor.board.Widgets[i] = validOrder[pos]
+					pos++
+				}
+			}
+			for i := range a.monitor.board.Widgets {
+				a.monitor.board.Widgets[i].Order = i
+			}
+		}
+	}
 	if err := a.monitor.persist(); err != nil {
 		fail(w, 500, "保存监控配置失败: "+err.Error())
 		return
@@ -645,16 +389,18 @@ func (a *App) monitorCreateWidget(w http.ResponseWriter, r *http.Request) {
 	a.monitor.mu.Lock()
 	defer a.monitor.mu.Unlock()
 	var req struct {
-		Name      string   `json:"name"`
-		Group     string   `json:"group"`
-		Kind      string   `json:"kind"`
-		Unit      string   `json:"unit"`
-		Value     float64  `json:"value"`
-		Min       float64  `json:"min"`
-		Max       float64  `json:"max"`
-		WarnAbove *float64 `json:"warnAbove"`
-		WarnBelow *float64 `json:"warnBelow"`
-		Subtitle  string   `json:"subtitle"`
+		Source    *MonitorSource    `json:"source"`
+		Name      string            `json:"name"`
+		Group     string            `json:"group"`
+		Kind      string            `json:"kind"`
+		Unit      string            `json:"unit"`
+		Value     float64           `json:"value"`
+		Min       float64           `json:"min"`
+		Max       float64           `json:"max"`
+		WarnAbove *float64          `json:"warnAbove"`
+		WarnBelow *float64          `json:"warnBelow"`
+		Subtitle  string            `json:"subtitle"`
+		Meta      map[string]string `json:"meta"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -696,6 +442,12 @@ func (a *App) monitorCreateWidget(w http.ResponseWriter, r *http.Request) {
 		sub = "自定义监控指标"
 	}
 	val := req.Value
+	meta := map[string]string{"custom": "true"}
+	for k, v := range req.Meta {
+		if v != "" {
+			meta[k] = v
+		}
+	}
 	nw := MonitorWidget{
 		ID:          "widget-" + id()[:10],
 		Name:        name,
@@ -713,8 +465,25 @@ func (a *App) monitorCreateWidget(w http.ResponseWriter, r *http.Request) {
 		SourceMode:  "configured",
 		Updated:     now(),
 		History:     []float64{val},
-		Meta:        map[string]string{"custom": "true"},
+		Meta:        meta,
 		Order:       len(a.monitor.board.Widgets),
+	}
+	if req.Source != nil {
+		source, err := prepareSource(*req.Source, nil)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		nw.Source = &source
+		nw.SourceMode = source.Type
+		if source.Type != "manual" {
+			nw.ManualValue = nil
+			nw.Value = 0
+			nw.History = nil
+			nw.Updated = ""
+		}
+	} else {
+		nw.Source = &MonitorSource{Type: "manual", IntervalSeconds: 10, TimeoutSeconds: 5}
 	}
 	nw.Status = computeWidgetStatus(nw)
 	a.monitor.board.Widgets = append(a.monitor.board.Widgets, nw)
@@ -861,7 +630,15 @@ func (a *App) monitorUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DeepSeekAPIKey != nil {
 		a.monitor.board.Settings.DeepSeekAPIKey = strings.TrimSpace(*req.DeepSeekAPIKey)
-		a.monitor.ds = deepseekSnapshot{}
+		for i := range a.monitor.board.Widgets {
+			widget := &a.monitor.board.Widgets[i]
+			if widget.Kind == "deepseek_balance" && widget.Source != nil && widget.Source.Type == "http" {
+				source := *widget.Source
+				source.Token = a.monitor.board.Settings.DeepSeekAPIKey
+				widget.Source = &source
+				delete(a.monitor.attempts, widget.ID)
+			}
+		}
 	}
 	if req.RefreshSeconds != nil {
 		if *req.RefreshSeconds < 3 || *req.RefreshSeconds > 3600 {
@@ -877,5 +654,3 @@ func (a *App) monitorUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	board := a.monitor.refreshLocked(true)
 	reply(w, 200, board)
 }
-
-var _ = errors.New

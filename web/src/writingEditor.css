@@ -1,0 +1,33 @@
+/* docmenu.rs and app.rs: 48px header, 32px actions and a quiet document canvas. */
+.topbar.writing-topbar{height:48px;min-height:48px;border-bottom:0;padding:0 8px 0 16px;font-size:13px}
+.writing-topbar .writing-breadcrumbs{min-width:0;gap:5px}
+.writing-topbar .writing-breadcrumbs>button{padding:0;height:28px;flex-shrink:0}
+.writing-topbar .writing-breadcrumbs>button:first-child{width:28px;margin-right:8px}
+.writing-topbar .breadcrumb{font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.writing-topbar .crumb-current{font-size:14px;font-weight:600;color:var(--text);min-width:30px}
+.writing-topbar .top-actions{gap:4px;margin-left:16px}
+.writing-topbar .top-actions>button{width:32px;height:32px;padding:0}
+.writing-topbar .top-actions>button[aria-expanded=true]{background:var(--hover)}
+.document-header-zone>.doc-eyebrow{display:none}
+.document-frame .source-document{padding-top:52px}
+.source-document .doc-title{font-size:34px;font-weight:600;letter-spacing:0;line-height:48px;margin-bottom:20px}
+.source-document .doc-title::placeholder{color:var(--token-block-placeholder,var(--muted))}
+.source-document .writing-area p.is-editor-empty:first-child::before{content:attr(data-placeholder);color:var(--token-block-placeholder,var(--muted));float:left;height:0;pointer-events:none}
+.writing-selection-toolbar{position:fixed;z-index:30;flex:none;max-width:calc(100vw - 16px);width:max-content;min-height:44px;padding:6px;flex-wrap:wrap;gap:2px;background:var(--page)}
+.writing-selection-toolbar[hidden]{display:none!important;pointer-events:none!important}
+.writing-selection-toolbar>button{width:30px;height:30px}
+.writing-selection-toolbar>button:nth-child(n){margin-right:0}
+.document-menu-switch{margin-left:auto;width:28px;height:16px;border-radius:999px;background:var(--muted);padding:2px;display:flex;align-items:center}
+.document-menu-switch::after{content:'';width:12px;height:12px;border-radius:50%;background:var(--page)}
+.document-menu-switch[data-on=true]{background:#3370ff;justify-content:flex-end}
+.source-doc-submenu>button{gap:10px;justify-content:space-between}
+.document-menu-source>[data-submenu-trigger][aria-expanded=true]{background:var(--hover)}
+@media(max-width:600px){.writing-topbar .breadcrumb{max-width:80px}.writing-topbar .writing-breadcrumbs>button:first-child{margin-right:0}}
+.document-header-zone{position:relative}
+.document-header-zone>.qm-header-entries{position:absolute;left:0;bottom:100%;margin-bottom:4px}
+.width-save-error{position:absolute;left:8px;right:8px;top:100%;padding:8px;background:var(--page);color:var(--text);box-shadow:var(--surface-shadow-floating)}
+
+.editor-pane>.editor-footer{position:absolute;bottom:0;left:0;right:0;z-index:9;opacity:0;transition:opacity .15s}
+.editor-pane:hover>.editor-footer,.editor-footer:focus-within{opacity:1}
+/* Collapsing the writing sidebar gives the editor the full focus canvas. */
+.app-mode-writing.sidebar-hidden>.activity-bar{display:none}

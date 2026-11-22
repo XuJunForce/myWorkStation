@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -23,12 +24,21 @@ import (
 	"time"
 )
 
+type Cover struct {
+	Src string  `json:"src"`
+	X   float64 `json:"x"`
+	Y   float64 `json:"y"`
+}
+
 type Item struct {
 	// Pinned is the legacy favorites flag; TopPinned is the independent sidebar shortcut.
 	TopPinned     bool            `json:"topPinned,omitempty"`
 	Width         string          `json:"width,omitempty"`
 	Reading       bool            `json:"reading,omitempty"`
 	CatalogueOpen bool            `json:"catalogueOpen,omitempty"`
+	RefsHidden    bool            `json:"refsHidden,omitempty"`
+	Icon          string          `json:"icon,omitempty"`
+	Cover         *Cover          `json:"cover,omitempty"`
 	ID            string          `json:"id"`
 	Kind          string          `json:"kind"`
 	Parent        string          `json:"parent"`
@@ -39,20 +49,28 @@ type Item struct {
 	Updated       string          `json:"updated"`
 	Created       string          `json:"created,omitempty"`
 	Deleted       bool            `json:"deleted"`
+	DeletedAt     int64           `json:"deletedAt,omitempty"`
+	DeletedRoot   string          `json:"deletedRoot,omitempty"`
 	Order         int64           `json:"order"`
 	Pinned        bool            `json:"pinned"`
 	Original      string          `json:"original,omitempty"`
 	Warning       string          `json:"warning,omitempty"`
 }
 type State struct {
-	Version int    `json:"version"`
-	Items   []Item `json:"items"`
+	Version int                                 `json:"version"`
+	Items   []Item                              `json:"items"`
+	History map[string][]documentVersionSummary `json:"history,omitempty"`
 }
 type App struct {
-	mu      sync.Mutex
-	root    string
-	state   State
-	monitor *MonitorStore
+	libraries *libraryManager
+	dpsk      *DPSK
+	mu        sync.Mutex
+	root      string
+	state     State
+	monitor   *MonitorStore
+	agents    *AgentHub
+	vectors   *VectorStore
+	knowledge *Knowledge
 }
 
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -65,7 +83,7 @@ func id() string {
 	return hex.EncodeToString(b)
 }
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
-func openStore(root string) (*App, error) {
+func openDocumentStore(root string) (*App, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
@@ -113,27 +131,78 @@ func openStore(root string) (*App, error) {
 			return nil, e
 		}
 	}
+	return a, nil
+}
+func openStore(root string) (*App, error) {
+	a, e := openDocumentStore(root)
+	if e != nil {
+		return nil, e
+	}
+	a.dpsk = newDPSK(root)
+	a.knowledge, e = newKnowledge(root)
+	if e != nil {
+		return nil, e
+	}
 	mon, e := openMonitorStore(root)
 	if e != nil {
 		return nil, e
 	}
 	a.monitor = mon
+	hub, e := openAgentHub(root)
+	if e != nil {
+		return nil, e
+	}
+	hub.DeepSeekKey = func() string {
+		mon.mu.Lock()
+		defer mon.mu.Unlock()
+		return strings.TrimSpace(mon.board.Settings.DeepSeekAPIKey)
+	}
+	a.agents = hub
+	vec, e := openVectorStore(root)
+	if e != nil {
+		return nil, e
+	}
+	a.vectors = vec
 	return a, nil
 }
 func (a *App) persist(s State) error {
-	b, e := json.MarshalIndent(s, "", "  ")
-	if e != nil {
+	if s.History == nil {
+		s.History = a.state.History
+	}
+	var removed []string
+	if len(s.Items) < len(a.state.Items) {
+		s.History, removed = historyAfterPurge(a.state.Items, s.Items, s.History)
+	}
+	if e := writeLibraryFile(filepath.Join(a.root, "library.json"), s, true); e != nil {
 		return e
 	}
-	f, e := os.CreateTemp(a.root, ".library-*")
+	a.state = s
+	for _, key := range removed {
+		if e := os.RemoveAll(a.documentHistoryDir(key)); e != nil {
+			log.Printf("清理文档历史失败 (%s): %v", key, e)
+		}
+	}
+	if k := a.knowledge; k != nil && a.root == k.root {
+		select {
+		case k.documentChanged <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+
+func writeLibraryFile(path string, value any, indent bool) error {
+	f, e := os.CreateTemp(filepath.Dir(path), ".library-*")
 	if e != nil {
 		return e
 	}
 	name := f.Name()
 	defer os.Remove(name)
-	if e = f.Chmod(0600); e == nil {
-		_, e = f.Write(b)
+	encoder := json.NewEncoder(f)
+	if indent {
+		encoder.SetIndent("", "  ")
 	}
+	e = encoder.Encode(value)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -144,11 +213,7 @@ func (a *App) persist(s State) error {
 	if e != nil {
 		return e
 	}
-	if e = os.Rename(name, filepath.Join(a.root, "library.json")); e != nil {
-		return e
-	}
-	a.state = s
-	return nil
+	return os.Rename(name, path)
 }
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -166,10 +231,58 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
+func coversEqual(a, b *Cover) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Src == b.Src && a.X == b.X && a.Y == b.Y
+}
+
+const trashRetentionSecs = 30 * 86400
+
+func (a *App) purgeExpiredLocked() {
+	cutoff := time.Now().Unix() - trashRetentionSecs
+	dirty := false
+	expiredRoots := map[string]bool{}
+	s := State{Version: a.state.Version, Items: append([]Item{}, a.state.Items...)}
+	for i := range s.Items {
+		v := &s.Items[i]
+		if v.Deleted && v.DeletedAt == 0 {
+			if t, err := time.Parse(time.RFC3339Nano, v.Updated); err == nil {
+				v.DeletedAt = t.Unix()
+			} else {
+				v.DeletedAt = time.Now().Unix()
+			}
+			dirty = true
+		}
+		if v.Deleted && v.DeletedAt > 0 && v.DeletedAt <= cutoff {
+			expiredRoots[v.ID] = true
+		}
+	}
+	if len(expiredRoots) > 0 {
+		kept := s.Items[:0]
+		for _, v := range s.Items {
+			if v.Deleted && (expiredRoots[v.ID] || (v.DeletedRoot != "" && expiredRoots[v.DeletedRoot])) {
+				dirty = true
+				continue
+			}
+			kept = append(kept, v)
+		}
+		s.Items = kept
+	}
+	if dirty {
+		_ = a.persist(s)
+	}
+}
+
 func (a *App) items(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if r.Method == "GET" {
+		a.purgeExpiredLocked()
 		items := append([]Item{}, a.state.Items...)
 		sort.SliceStable(items, func(i, j int) bool { return items[i].Updated > items[j].Updated })
 		reply(w, 200, items)
@@ -272,31 +385,12 @@ func (a *App) duplicate(w http.ResponseWriter, r *http.Request) {
 	var copyTree func(string, string, bool) string
 	copyTree = func(key, parent string, root bool) string {
 		source := byID[key]
-		x := source
-		x.ID = id()
+		x := freshDocumentCopy(source)
 		x.Parent = parent
-		x.Revision = 1
-		x.Created = now()
-		x.Updated = x.Created
-		x.Pinned = false
-		x.TopPinned = false
-		x.Reading = false
-		x.CatalogueOpen = false
 		if root {
-			title := strings.TrimSpace(source.Title)
-			if title == "" {
-				if source.Kind == "folder" {
-					title = "未命名文件夹"
-				} else {
-					title = "未命名文档"
-				}
-			}
-			runes := []rune(title)
-			if len(runes) > 197 {
-				title = string(runes[:197])
-			}
-			x.Title = title + " 副本"
+			x.Title = duplicateTitle(source)
 		}
+
 		if root {
 			x.Order = 0
 			for _, v := range state.Items {
@@ -399,68 +493,155 @@ func (a *App) item(w http.ResponseWriter, r *http.Request) {
 		fail(w, 405, "不支持此操作")
 		return
 	}
-	old := a.state.Items[idx]
 	var x Item
 	if !decode(w, r, &x) {
 		return
 	}
-	if x.Revision != old.Revision {
-		fail(w, 409, "文档已在其他页面修改。你的草稿已保留，请导出草稿后刷新。")
-		return
-	}
-	x.ID = old.ID
-	x.Kind = old.Kind
-	x.Created = old.Created
-	x.Order = old.Order
-	if x.Parent != old.Parent {
-		x.Order = 0
-		for _, v := range a.state.Items {
-			if !v.Deleted && v.ID != x.ID && v.Parent == x.Parent && v.Order <= x.Order {
-				x.Order = v.Order - 1
-			}
-		}
-	}
-	x.Original = old.Original
-	x.Warning = old.Warning
-	if x.Deleted && x.Kind == "folder" {
-		for _, v := range a.state.Items {
-			if v.Parent == x.ID && !v.Deleted {
-				fail(w, 409, "请先移走或删除文件夹中的内容")
-				return
-			}
-		}
-	}
-	if old.Deleted && !x.Deleted && x.Parent != "" {
-		found := false
-		for _, v := range a.state.Items {
-			if v.ID == x.Parent && !v.Deleted {
-				found = true
-			}
-		}
-		if !found {
-			x.Parent = ""
-		}
-	}
-	if e := a.validate(x, x.ID); e != nil {
-		fail(w, 400, e.Error())
-		return
-	}
-	x.Revision++
-	x.Updated = now()
-	// View preferences and organizational metadata do not modify the document file.
-	var oldContent, newContent bytes.Buffer
-	_ = json.Compact(&oldContent, old.Content)
-	_ = json.Compact(&newContent, x.Content)
-	if old.Title == x.Title && old.Text == x.Text && bytes.Equal(oldContent.Bytes(), newContent.Bytes()) && old.Deleted == x.Deleted {
-		x.Updated = old.Updated
-	}
-	s := State{Version: 1, Items: append([]Item{}, a.state.Items...)}
-	s.Items[idx] = x
-	if e := a.persist(s); e != nil {
-		fail(w, 500, "保存失败: "+e.Error())
+	var code int
+	var err error
+	x, code, err = a.updateDocumentLocked(idx, x)
+	if err != nil {
+		fail(w, code, err.Error())
 		return
 	}
 	reply(w, 200, x)
+}
+
+func (a *App) trash(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.purgeExpiredLocked()
+	var req struct {
+		Action    string         `json:"action"`
+		IDs       []string       `json:"ids"`
+		Revisions map[string]int `json:"revisions,omitempty"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	switch req.Action {
+	case "delete":
+		if len(req.IDs) == 0 {
+			fail(w, 400, "请选择要删除的文档或文件夹")
+			return
+		}
+		byID := map[string]Item{}
+		for _, v := range a.state.Items {
+			byID[v.ID] = v
+		}
+		selected := map[string]bool{}
+		for _, key := range req.IDs {
+			v, ok := byID[key]
+			if !ok {
+				fail(w, 404, "文档或文件夹不存在")
+				return
+			}
+			if v.Deleted {
+				continue
+			}
+			if len(req.Revisions) > 0 {
+				if rev, has := req.Revisions[key]; has && rev != v.Revision {
+					fail(w, 409, "项目已在其他页面修改，请刷新后重试")
+					return
+				}
+			}
+			selected[key] = true
+		}
+		// Find the top-most selected ancestor for each selected or descendant item.
+		topSelectedRoot := func(startParent string) string {
+			root := ""
+			p := startParent
+			seen := map[string]bool{}
+			for p != "" && !seen[p] {
+				seen[p] = true
+				if selected[p] {
+					root = p
+				}
+				parentItem, ok := byID[p]
+				if !ok || parentItem.Deleted {
+					break
+				}
+				p = parentItem.Parent
+			}
+			return root
+		}
+		deletedAt := time.Now().Unix()
+		s := State{Version: 1, Items: append([]Item{}, a.state.Items...)}
+		for i := range s.Items {
+			v := &s.Items[i]
+			if v.Deleted {
+				continue
+			}
+			ancRoot := topSelectedRoot(v.Parent)
+			if selected[v.ID] || ancRoot != "" {
+				v.Deleted = true
+				v.DeletedAt = deletedAt
+				v.DeletedRoot = ancRoot
+				v.Revision++
+			}
+		}
+		if e := a.persist(s); e != nil {
+			fail(w, 500, "移入回收站失败: "+e.Error())
+			return
+		}
+		reply(w, 200, map[string]any{"items": s.Items})
+
+	case "restore":
+		if len(req.IDs) == 0 {
+			fail(w, 400, "请选择要恢复的文档或文件夹")
+			return
+		}
+		s, movedToRoot, err := a.restoredStateLocked(req.IDs)
+		if err != nil {
+			fail(w, 404, err.Error())
+			return
+		}
+		if e := a.persist(s); e != nil {
+			fail(w, 500, "恢复失败: "+e.Error())
+			return
+		}
+		reply(w, 200, map[string]any{"items": s.Items, "movedToRoot": movedToRoot})
+
+	case "purge":
+		if len(req.IDs) == 0 {
+			fail(w, 400, "请选择要彻底删除的文档或文件夹")
+			return
+		}
+		purgeRoots := map[string]bool{}
+		for _, key := range req.IDs {
+			purgeRoots[key] = true
+		}
+		kept := make([]Item, 0, len(a.state.Items))
+		for _, v := range a.state.Items {
+			if v.Deleted && (purgeRoots[v.ID] || (v.DeletedRoot != "" && purgeRoots[v.DeletedRoot])) {
+				continue
+			}
+			kept = append(kept, v)
+		}
+		s := State{Version: 1, Items: kept}
+		if e := a.persist(s); e != nil {
+			fail(w, 500, "彻底删除失败: "+e.Error())
+			return
+		}
+		reply(w, 200, map[string]any{"items": s.Items})
+
+	case "empty":
+		kept := make([]Item, 0, len(a.state.Items))
+		for _, v := range a.state.Items {
+			if !v.Deleted {
+				kept = append(kept, v)
+			}
+		}
+		s := State{Version: 1, Items: kept}
+		if e := a.persist(s); e != nil {
+			fail(w, 500, "清空回收站失败: "+e.Error())
+			return
+		}
+		reply(w, 200, map[string]any{"items": s.Items})
+
+	default:
+		fail(w, 400, "未知回收站操作")
+	}
 }
 
 // Atomically reparent and order a subtree without changing its descendants.
@@ -638,14 +819,34 @@ func (a *App) files(w http.ResponseWriter, r *http.Request) {
 	}
 	http.ServeFile(w, r, filepath.Join(a.root, area, key))
 }
-func (a *App) handler(dist string) http.Handler {
+func (a *App) singleHandler(dist string) http.Handler {
 	m := http.NewServeMux()
+	if a.libraries != nil {
+		m.HandleFunc("/api/libraries/browse", a.libraries.browseAPI)
+		m.HandleFunc("/api/libraries/mkdir", a.libraries.mkdirAPI)
+		m.HandleFunc("/api/libraries/system-pick", a.libraries.systemPickAPI)
+		m.HandleFunc("/api/libraries", a.libraries.api)
+	}
+	m.HandleFunc("GET /api/dpsk", a.dpsk.status)
+	m.HandleFunc("POST /api/dpsk/start", a.dpsk.start)
+	m.HandleFunc("POST /api/dpsk/stop", a.dpsk.stop)
+	m.HandleFunc("POST /api/dpsk/updates/check", a.dpsk.checkUpdateHTTP)
+	m.HandleFunc("POST /api/dpsk/updates/install", a.dpsk.installUpdateHTTP)
 	m.HandleFunc("/api/items", a.items)
 	m.HandleFunc("POST /api/move", a.move)
 	m.HandleFunc("POST /api/duplicate", a.duplicate)
+	m.HandleFunc("POST /api/trash", a.trash)
 	m.HandleFunc("/api/items/{id}", a.item)
+	m.HandleFunc("GET /api/items/{id}/history", a.documentHistory)
+	m.HandleFunc("GET /api/items/{id}/history/{version}", a.documentHistory)
+	m.HandleFunc("POST /api/items/{id}/history/{version}/restore", a.documentHistory)
 	m.HandleFunc("POST /api/upload", a.upload)
 	m.HandleFunc("GET /api/monitor", a.monitorGet)
+	m.HandleFunc("GET /api/monitor/history", a.monitorHistory)
+	m.HandleFunc("GET /api/monitor/views", a.monitorListViews)
+	m.HandleFunc("POST /api/monitor/views", a.monitorCreateView)
+	m.HandleFunc("DELETE /api/monitor/views/{id}", a.monitorDeleteView)
+	m.HandleFunc("POST /api/monitor/sources/test", a.monitorTestSource)
 	m.HandleFunc("POST /api/monitor/widgets", a.monitorCreateWidget)
 	m.HandleFunc("PUT /api/monitor/widgets/{id}", a.monitorUpdateWidget)
 	m.HandleFunc("DELETE /api/monitor/widgets/{id}", a.monitorDeleteWidget)
@@ -653,12 +854,139 @@ func (a *App) handler(dist string) http.Handler {
 	m.HandleFunc("PUT /api/monitor/groups/{id}", a.monitorUpdateGroup)
 	m.HandleFunc("DELETE /api/monitor/groups/{id}", a.monitorDeleteGroup)
 	m.HandleFunc("POST /api/monitor/settings", a.monitorUpdateSettings)
+	m.HandleFunc("GET /api/agents/sync", a.agentsSync)
+	m.HandleFunc("GET /api/agents/search", a.agentsSearch)
+	m.HandleFunc("POST /api/agents/retry-save", a.agentsRetrySave)
+	m.HandleFunc("GET /api/agents", a.agentsGet)
+	m.HandleFunc("PUT /api/agents/routing", a.agentsUpdateRouting)
+	m.HandleFunc("GET /api/agents/members/{id}/inbox", a.agentsEventInbox)
+	m.HandleFunc("POST /api/agents/members/{id}/inbox", a.agentsEventInbox)
+	m.HandleFunc("GET /api/agents/runtime-models/{runtime}", a.runtimeModels)
+	m.HandleFunc("PUT /api/agents/computer", a.computerUpdate)
+	m.HandleFunc("POST /api/agents/messages", a.agentsPostMessage)
+	m.HandleFunc("POST /api/agents/messages/{id}", a.agentsMessageAction)
+	m.HandleFunc("POST /api/agents/channels", a.agentsCreateChannel)
+	m.HandleFunc("PUT /api/agents/channels/{id}", a.agentsUpdateChannel)
+	m.HandleFunc("DELETE /api/agents/channels/{id}", a.agentsDeleteChannel)
+	m.HandleFunc("POST /api/agents/tasks/{id}", a.agentsTaskAction)
+	m.HandleFunc("POST /api/agents/runs/{id}/stop", a.agentsStopRun)
+	m.HandleFunc("POST /api/agents/members", a.agentsCreateAgent)
+	m.HandleFunc("PUT /api/agents/humans/{id}", a.membersUpdateHuman)
+	m.HandleFunc("POST /api/agents/invitations", a.membersInvite)
+	m.HandleFunc("DELETE /api/agents/invitations/{id}", a.membersRevokeInvitation)
+	m.HandleFunc("POST /api/agents/invite-link", a.membersUpdateLink)
+	m.HandleFunc("DELETE /api/agents/invite-link", a.membersRevokeLink)
+	m.HandleFunc("POST /api/agents/join/{token}", a.membersJoin)
+	m.HandleFunc("POST /api/agents/external", a.membersCreateExternal)
+	m.HandleFunc("GET /api/agents/members/{id}/skills", a.membersSkills)
+	m.HandleFunc("POST /api/agents/external/{id}/rotate", a.membersRotateExternal)
+	m.HandleFunc("GET /api/agents/external/events", a.membersExternalEvents)
+	m.HandleFunc("POST /api/agents/external/messages", a.membersExternalMessage)
+	m.HandleFunc("PUT /api/agents/members/{id}", a.agentsUpdateAgent)
+	m.HandleFunc("DELETE /api/agents/members/{id}", a.agentsDeleteAgent)
+	m.HandleFunc("POST /api/agents/members/{id}/lifecycle", a.agentsLifecycle)
+	m.HandleFunc("POST /api/agents/members/{id}/memory", a.agentsAddMemory)
+	m.HandleFunc("DELETE /api/agents/members/{id}/memory/{mid}", a.agentsDeleteMemory)
+	m.HandleFunc("POST /api/agents/artifacts", a.agentsSaveArtifact)
+	m.HandleFunc("POST /api/agents/artifacts/{id}/comments", a.agentsArtifactComment)
+	m.HandleFunc("POST /api/agents/reminders", a.agentsCreateReminder)
+	m.HandleFunc("DELETE /api/agents/reminders/{id}", a.agentsDeleteReminder)
+	m.HandleFunc("POST /api/agents/inbox", a.agentsIngest)
+	m.HandleFunc("POST /api/agents/inbox/{id}", a.agentsInboxAction)
 	m.HandleFunc("/api/{area}/{id}", a.files)
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]string{"status": "ok", "storage": a.root})
 	})
+	m.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]string{"status": "ok", "storage": a.root})
+	})
+
+	m.HandleFunc("GET /api/knowledge", a.knowledgeStatus)
+	m.HandleFunc("POST /api/knowledge/start", a.knowledgeStart)
+	m.HandleFunc("POST /api/knowledge/sync", a.knowledgeSync)
+	m.HandleFunc("POST /api/knowledge/query", a.knowledgeQuery)
+	m.HandleFunc("POST /api/knowledge/session", a.knowledgeSession)
+	m.HandleFunc("POST /api/knowledge/context", a.knowledgeContext)
+
+	// v1 Writing space & articles architecture
+	m.HandleFunc("/api/v1/writing/articles", a.apiV1Articles)
+	m.HandleFunc("/api/v1/writing/articles/{id}", a.apiV1Article)
+	m.HandleFunc("GET /api/v1/writing/articles/{id}/content", a.apiV1ArticleContent)
+	m.HandleFunc("GET /api/v1/writing/articles/{id}/chunks", a.apiV1ArticleChunks)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/chunks/preview", a.apiV1ArticleChunksPreview)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/vectorize", a.apiV1ArticleVectorize)
+	m.HandleFunc("GET /api/v1/writing/articles/{id}/embeddings", a.apiV1ArticleEmbeddings)
+	m.HandleFunc("DELETE /api/v1/writing/articles/{id}/embeddings", a.apiV1ArticleEmbeddings)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/search", a.apiV1ArticleSearch)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/restore", a.apiV1ArticleRestore)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/duplicate", a.apiV1ArticleDuplicate)
+	m.HandleFunc("POST /api/v1/writing/articles/{id}/move", a.apiV1ArticleMove)
+	m.HandleFunc("POST /api/v1/writing/search/vector", a.apiV1WritingVectorSearch)
+	m.HandleFunc("POST /api/v1/writing/search/hybrid", a.apiV1WritingHybridSearch)
+	m.HandleFunc("POST /api/v1/writing/embeddings/reindex", a.apiV1WritingEmbeddingsReindex)
+	m.HandleFunc("GET /api/v1/writing/embeddings/status", a.apiV1WritingEmbeddingsStatus)
+	m.HandleFunc("/api/v1/writing/folders", a.apiV1WritingFolders)
+	m.HandleFunc("/api/v1/writing/folders/{id}", a.apiV1WritingFolder)
+	m.HandleFunc("GET /api/v1/writing/tree", a.apiV1WritingTree)
+
+	// v1 Monitor domain aliases
+	m.HandleFunc("GET /api/v1/monitor", a.monitorGet)
+	m.HandleFunc("GET /api/v1/monitor/history", a.monitorHistory)
+	m.HandleFunc("GET /api/v1/monitor/views", a.monitorListViews)
+	m.HandleFunc("POST /api/v1/monitor/views", a.monitorCreateView)
+	m.HandleFunc("DELETE /api/v1/monitor/views/{id}", a.monitorDeleteView)
+	m.HandleFunc("POST /api/v1/monitor/sources/test", a.monitorTestSource)
+	m.HandleFunc("POST /api/v1/monitor/widgets", a.monitorCreateWidget)
+	m.HandleFunc("PUT /api/v1/monitor/widgets/{id}", a.monitorUpdateWidget)
+	m.HandleFunc("DELETE /api/v1/monitor/widgets/{id}", a.monitorDeleteWidget)
+	m.HandleFunc("POST /api/v1/monitor/groups", a.monitorCreateGroup)
+	m.HandleFunc("PUT /api/v1/monitor/groups/{id}", a.monitorUpdateGroup)
+	m.HandleFunc("DELETE /api/v1/monitor/groups/{id}", a.monitorDeleteGroup)
+	m.HandleFunc("POST /api/v1/monitor/settings", a.monitorUpdateSettings)
+
+	// v1 Multi-Agent domain aliases
+	m.HandleFunc("GET /api/v1/agents/sync", a.agentsSync)
+	m.HandleFunc("GET /api/v1/agents/search", a.agentsSearch)
+	m.HandleFunc("POST /api/v1/agents/retry-save", a.agentsRetrySave)
+	m.HandleFunc("GET /api/v1/agents", a.agentsGet)
+	m.HandleFunc("PUT /api/v1/agents/routing", a.agentsUpdateRouting)
+	m.HandleFunc("GET /api/v1/agents/members/{id}/inbox", a.agentsEventInbox)
+	m.HandleFunc("POST /api/v1/agents/members/{id}/inbox", a.agentsEventInbox)
+	m.HandleFunc("POST /api/v1/agents/messages", a.agentsPostMessage)
+	m.HandleFunc("POST /api/v1/agents/messages/{id}", a.agentsMessageAction)
+	m.HandleFunc("POST /api/v1/agents/channels", a.agentsCreateChannel)
+	m.HandleFunc("PUT /api/v1/agents/channels/{id}", a.agentsUpdateChannel)
+	m.HandleFunc("DELETE /api/v1/agents/channels/{id}", a.agentsDeleteChannel)
+	m.HandleFunc("POST /api/v1/agents/tasks/{id}", a.agentsTaskAction)
+	m.HandleFunc("POST /api/v1/agents/runs/{id}/stop", a.agentsStopRun)
+	m.HandleFunc("POST /api/v1/agents/members", a.agentsCreateAgent)
+	m.HandleFunc("PUT /api/v1/agents/members/{id}", a.agentsUpdateAgent)
+	m.HandleFunc("DELETE /api/v1/agents/members/{id}", a.agentsDeleteAgent)
+	m.HandleFunc("POST /api/v1/agents/members/{id}/lifecycle", a.agentsLifecycle)
+	m.HandleFunc("POST /api/v1/agents/members/{id}/memory", a.agentsAddMemory)
+	m.HandleFunc("DELETE /api/v1/agents/members/{id}/memory/{mid}", a.agentsDeleteMemory)
+	m.HandleFunc("POST /api/v1/agents/artifacts", a.agentsSaveArtifact)
+	m.HandleFunc("POST /api/v1/agents/artifacts/{id}/comments", a.agentsArtifactComment)
+	m.HandleFunc("POST /api/v1/agents/reminders", a.agentsCreateReminder)
+	m.HandleFunc("DELETE /api/v1/agents/reminders/{id}", a.agentsDeleteReminder)
+	m.HandleFunc("POST /api/v1/agents/inbox", a.agentsIngest)
+	m.HandleFunc("POST /api/v1/agents/inbox/{id}", a.agentsInboxAction)
+
 	fs := http.FileServer(http.Dir(dist))
-	m.Handle("/", fs)
+	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		cleanPath := filepath.Clean(r.URL.Path)
+		target := filepath.Join(dist, cleanPath)
+		info, err := os.Stat(target)
+		if err == nil && !info.IsDir() {
+			fs.ServeHTTP(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, e := net.SplitHostPort(r.Host)
 		if e != nil {
@@ -676,15 +1004,28 @@ func (a *App) handler(dist string) http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; media-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; media-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-src 'self' http://127.0.0.1:3080 http://localhost:3080 http://127.0.0.1:47831 http://localhost:47831; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		if a.libraries != nil && r.Context().Value(libraryBypassKey{}) != true && documentRequest(r.URL.Path) {
+			a.libraries.serveDocument(w, r)
+			return
+		}
 		m.ServeHTTP(w, r)
 	})
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--mws-managed-service" {
+		os.Exit(runManagedService(os.Args[2:]))
+	}
 	addr := flag.String("addr", "127.0.0.1:47821", "本机监听地址")
 	data := flag.String("data", "data", "独立文档库")
 	dist := flag.String("dist", "dist", "网页构建目录")
+	agentRuntime := flag.String("agents", "real", "Agent 运行时：real 调用 DeepSeek 与本机 CLI，mock 为离线模拟")
+	isolatedTest := flag.Bool("isolated-test", false, "隔离测试：停用外部服务和本机监控探针")
+	agentWorkdir := flag.String("agent-workdir", "", "CLI Agent 的工作目录，默认为当前目录")
 	flag.Parse()
+	if *isolatedTest && *agentRuntime != "mock" {
+		log.Fatal("-isolated-test 需要 -agents mock")
+	}
 	host, _, e := net.SplitHostPort(*addr)
 	if e != nil || (host != "127.0.0.1" && host != "localhost" && host != "::1") {
 		log.Fatal("监听地址必须为本机回环地址")
@@ -693,6 +1034,27 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
+	// Claim the entry port before initializing any background services. A
+	// duplicate launch must never start a second set of upstream processes.
+	listener, e := net.Listen("tcp", *addr)
+	if e != nil {
+		client := &http.Client{Timeout: 2 * time.Second}
+		response, err := client.Get("http://" + *addr + "/api/health")
+		if err == nil {
+			var health struct {
+				Status  string `json:"status"`
+				Storage string `json:"storage"`
+			}
+			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&health)
+			response.Body.Close()
+			if response.StatusCode == 200 && decodeErr == nil && health.Status == "ok" && health.Storage == root {
+				log.Printf("工作站已在 http://%s 运行，复用现有服务", *addr)
+				return
+			}
+		}
+		log.Fatalf("工作站入口 %s 不可用：%v", *addr, e)
+	}
+	defer listener.Close()
 	if e = os.MkdirAll(root, 0700); e != nil {
 		log.Fatal(e)
 	}
@@ -708,7 +1070,46 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
-	srv := &http.Server{Addr: *addr, Handler: a.handler(*dist), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	if *agentRuntime == "mock" {
+		a.agents.Runner = MockAgentRunner
+	} else if *agentRuntime != "real" {
+		log.Fatal("-agents 仅支持 real 或 mock")
+	}
+	if *agentWorkdir != "" {
+		if a.agents.Workdir, e = filepath.Abs(*agentWorkdir); e != nil {
+			log.Fatal(e)
+		}
+	}
+	monitorCtx, stopMonitor := context.WithCancel(context.Background())
+	defer stopMonitor()
+	a.agents.recoverJobs()
+	go a.agents.runReminders(monitorCtx)
+	if *isolatedTest {
+		a.monitor.skipDefaultSources = true
+		a.dpsk.repo = filepath.Join(root, "isolated-harness")
+		a.knowledge.repo = filepath.Join(root, "isolated-open-webui")
+		a.knowledge.apiKey = ""
+	} else {
+		a.knowledge.workstationURL = "http://" + *addr
+		go a.knowledge.run(monitorCtx, a)
+		defer a.knowledge.shutdown()
+	}
+	go a.monitor.runSources(monitorCtx)
+	srv := &http.Server{Addr: *addr, Handler: a.handler(*dist), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
 	log.Printf("myWorkStation http://%s · 数据 %s", *addr, root)
-	log.Fatal(srv.ListenAndServe())
+	updatesCtx, stopUpdates := context.WithCancel(context.Background())
+	if !*isolatedTest {
+		if err := a.dpsk.autoStart(); err != nil {
+			log.Printf("DeepSeek Harness 自动启动失败：%v", err)
+		}
+		a.dpsk.runUpdateScheduler(updatesCtx)
+	}
+	defer stopUpdates()
+	shutdown := make(chan os.Signal, 1)
+	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM)
+	go func() { <-shutdown; stopUpdates(); a.dpsk.shutdown(); _ = srv.Close() }()
+	defer func() { a.dpsk.shutdown(); a.dpsk.waitStopped() }()
+	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+	}
 }

@@ -1,0 +1,4291 @@
+/* ============================================================================
+ * 1:1 raft.build Design System & Agent-Native Workspace Styles
+ * Foundation: Raft Yellow (#f8d348), Cream Sidebar (#faf6e8), Paper (#ffffff),
+ * Ink Border (#1b1b19), Pink Accent (#f69ec4)
+ * ========================================================================== */
+
+.agent-hub-page.raft-shell {
+  --raft-yellow: #f8d348;
+  --raft-yellow-soft: #fef08a;
+  --raft-cream: #faf6e8;
+  --raft-paper: #ffffff;
+  --raft-ink: #1b1b19;
+  --raft-border: #e5e3dc;
+  --raft-pink: #f69ec4;
+  --raft-muted: #6b6a65;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', sans-serif;
+}
+
+.aw-empty,
+.aw-empty-inline {
+  padding: 36px 24px;
+  color: var(--raft-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.aw-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12.5px;
+}
+.aw-error button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ============================================================================
+ * 1:1 Raft Top Title Bar (Raft Yellow)
+ * ========================================================================== */
+.raft-topbar {
+  display: grid;
+  grid-template-columns: 1fr minmax(260px, 460px) 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--raft-yellow);
+  border-bottom: 1px solid var(--raft-ink);
+  flex-shrink: 0;
+}
+
+.raft-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.raft-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--raft-ink);
+  cursor: pointer;
+}
+.raft-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: var(--raft-ink);
+}
+
+.raft-server-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.raft-server-switcher h1 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--raft-ink);
+  white-space: nowrap;
+}
+.raft-server-sub {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(27, 27, 25, 0.08);
+  color: var(--raft-ink);
+  font-weight: 600;
+}
+
+.raft-server-badge,
+.raft-srv-sq {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--raft-ink);
+  color: var(--raft-yellow);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-srv-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+}
+
+.raft-live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(27, 27, 25, 0.25);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.raft-live-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+.raft-live-status i.working {
+  background: #eab308;
+}
+
+.raft-topbar-center {
+  display: flex;
+  justify-content: center;
+}
+.raft-search-trigger {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-paper);
+  color: var(--raft-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(27, 27, 25, 0.08);
+}
+.raft-search-trigger span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raft-search-trigger kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid #d4d2c8;
+  background: #f5f4ef;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--raft-ink);
+}
+
+.raft-topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.raft-bell-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--raft-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.raft-bell-btn:hover,
+.raft-bell-btn.has-unread {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: var(--raft-ink);
+}
+.raft-bell-btn b {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+  color: var(--raft-ink);
+  font-size: 10px;
+  line-height: 13px;
+  text-align: center;
+}
+
+/* ============================================================================
+ * Main 4-Column Workspace Grid: Icon Rail | Cream Sidebar | Main Paper | Right Thread/Artifact
+ * ========================================================================== */
+.raft-workspace-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 46px 242px minmax(0, 1fr);
+}
+.raft-workspace-grid.with-thread {
+  grid-template-columns: 46px 242px minmax(0, 1fr) var(--raft-right-pane-width, 390px);
+}
+.raft-workspace-grid.is-resizing-pane {
+  user-select: none;
+  cursor: col-resize;
+}
+.raft-right-pane-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.raft-right-pane-shell > aside {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.raft-pane-resizer {
+  position: absolute;
+  left: -6px;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  padding: 0;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  cursor: col-resize;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+.raft-pane-resizer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+.raft-pane-resizer i {
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(27, 27, 25, 0.16);
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
+  pointer-events: none;
+}
+.raft-pane-resizer:hover::before,
+.raft-pane-resizer:focus-visible::before,
+.raft-pane-resizer.is-dragging::before {
+  background: rgba(27, 27, 25, 0.22);
+}
+.raft-pane-resizer:hover i,
+.raft-pane-resizer:focus-visible i,
+.raft-pane-resizer.is-dragging i {
+  opacity: 1;
+  transform: scaleY(1.08);
+  background: rgba(27, 27, 25, 0.42);
+}
+[data-theme='dark'] .raft-pane-resizer i {
+  background: rgba(255, 255, 255, 0.22);
+}
+[data-theme='dark'] .raft-pane-resizer:hover::before,
+[data-theme='dark'] .raft-pane-resizer:focus-visible::before,
+[data-theme='dark'] .raft-pane-resizer.is-dragging::before {
+  background: rgba(255, 255, 255, 0.18);
+}
+[data-theme='dark'] .raft-pane-resizer:hover i,
+[data-theme='dark'] .raft-pane-resizer:focus-visible i,
+[data-theme='dark'] .raft-pane-resizer.is-dragging i {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.52);
+}
+
+/* Left Icon Rail (Raft Yellow) */
+.raft-icon-rail {
+  background: var(--raft-yellow);
+  border-right: 1px solid var(--raft-ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+}
+.raft-rail-top,
+.raft-rail-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.raft-rail-icon {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--raft-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.raft-rail-icon:hover {
+  background: rgba(255, 255, 255, 0.5);
+}
+.raft-rail-icon.active {
+  background: var(--raft-paper);
+  border-color: var(--raft-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.raft-rail-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+}
+.raft-rail-count {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 13px;
+}
+
+/* ============================================================================
+ * 1:1 Secondary Cream Sidebar (#faf6e8)
+ * ========================================================================== */
+.aw-rail.raft-sidebar {
+  background: var(--raft-cream);
+  border-right: 1px solid var(--raft-border);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.raft-sidebar-top-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(27, 27, 25, 0.08);
+}
+
+.aw-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--raft-muted);
+}
+.aw-rail-head button {
+  border: 0;
+  background: none;
+  color: var(--raft-ink);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.aw-rail-head button:hover {
+  background: rgba(27, 27, 25, 0.08);
+}
+
+.raft-computer-group-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 4px;
+  font-size: 11px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.aw-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--raft-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.aw-nav span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-nav:hover {
+  background: rgba(27, 27, 25, 0.05);
+}
+/* 1:1 Raft Active Channel Selection: Raft Yellow Pill + 1px Black Border */
+.aw-nav.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+  font-weight: 700;
+}
+
+.aw-nav b {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 0 5px;
+  min-width: 18px;
+  height: 18px;
+  line-height: 16px;
+  text-align: center;
+  border-radius: 4px;
+  background: #e7e5dc;
+  border: 1px solid var(--raft-ink);
+  color: var(--raft-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.aw-nav b.pink,
+.aw-nav b.alert {
+  background: var(--raft-pink);
+  border-color: var(--raft-ink);
+}
+.aw-nav b.mention {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+}
+
+.aw-inline-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--raft-ink);
+  border-radius: 6px;
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+  font-size: 12px;
+}
+
+.aw-member-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  padding-right: 4px;
+}
+.aw-member-row:hover {
+  background: rgba(27, 27, 25, 0.05);
+}
+.aw-member-row.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+}
+.aw-member-row.disabled {
+  opacity: 0.6;
+}
+
+.aw-member {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--raft-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.aw-member-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.aw-member-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-member-text small {
+  font-size: 11px;
+  color: var(--raft-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.raft-dm-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--raft-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.raft-dm-jump:hover,
+.raft-dm-jump.active {
+  background: var(--raft-paper);
+  border-color: var(--raft-ink);
+  color: var(--raft-ink);
+}
+
+/* ============================================================================
+ * 1:1 Raft 8-Bit Pixel Robot Avatar & Status Dots
+ * ========================================================================== */
+.aw-avatar.raft-avatar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-ink);
+  color: var(--raft-ink);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.aw-avatar.raft-avatar.small {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+.aw-avatar.raft-avatar.large {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+}
+.raft-pixel-svg {
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  shape-rendering: crispEdges;
+}
+.aw-dot.raft-status-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  border: 1.5px solid var(--raft-ink);
+  background: #22c55e;
+}
+.aw-dot.raft-status-dot.working {
+  background: #facc15;
+}
+.aw-dot.raft-status-dot.error {
+  background: #f97316;
+}
+.aw-dot.raft-status-dot.stopped {
+  background: #9ca3af;
+}
+
+/* ============================================================================
+ * Main Paper Column Header & Sub-Tabs
+ * ========================================================================== */
+.aw-main.raft-paper {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+}
+
+.raft-chat-scroll {
+  background: var(--raft-paper);
+}
+
+.aw-channel-head.raft-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 50px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+  flex-shrink: 0;
+}
+.raft-channel-head-tabs {
+  background: var(--raft-paper);
+  border-bottom: 1px solid var(--raft-border);
+}
+.raft-subtab {
+  color: var(--raft-muted);
+}
+.raft-subtab.active {
+  color: var(--raft-ink);
+}
+.aw-channel-head h2 {
+  color: var(--raft-ink);
+}
+.raft-channel-topic {
+  color: var(--raft-muted);
+}
+
+.raft-channel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.raft-hash-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--raft-yellow);
+  border: 1px solid var(--raft-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--raft-ink);
+  flex-shrink: 0;
+}
+.aw-channel-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+}
+.raft-dm-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f3f2ec;
+  color: var(--raft-muted);
+}
+.aw-channel-head p {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+
+.raft-header-right-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.raft-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-tool-btn:hover,
+.raft-tool-btn.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+}
+.raft-tool-btn.warn {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+
+/* Sub-Header Tabs: Chat | Tasks | Files | Traces */
+.raft-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  flex-shrink: 0;
+}
+.raft-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--raft-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-subtab:hover {
+  color: var(--raft-ink);
+  background: #f5f4ef;
+}
+.raft-subtab.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+  color: var(--raft-ink);
+  font-weight: 700;
+}
+.raft-tab-pill {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(27, 27, 25, 0.1);
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ============================================================================
+ * 1:1 Raft Message Stream, Task Chips, Inline Thread Preview & Artifact Cards
+ * ========================================================================== */
+.aw-messages.raft-message-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.raft-stream-origin {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 8px 0 4px;
+}
+.raft-date-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 8px;
+  color: var(--raft-muted);
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-date-divider::before,
+.raft-date-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--raft-border);
+}
+
+.aw-msg.raft-msg-row {
+  position: relative;
+  display: flex;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.aw-msg.raft-msg-row:hover {
+  background: #f8f7f3;
+}
+.aw-msg.raft-msg-row.active {
+  background: #fefce8;
+  border-color: var(--raft-yellow);
+}
+.aw-msg.system,
+.aw-msg.handoff,
+.aw-msg.approval {
+  background: #faf9f5;
+}
+.aw-msg.error {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.aw-msg-body {
+  flex: 1;
+  min-width: 0;
+}
+.aw-msg-body header {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 3px;
+  flex-wrap: wrap;
+}
+.aw-msg-body > header strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.raft-author-role {
+  font-size: 11.5px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.aw-msg-body time {
+  font-size: 11px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-pin-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.aw-msg-text {
+  font-size: 13.5px;
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+  color: var(--raft-ink);
+}
+
+.aw-msg-text :where(p, h1, h2, h3, h4, h5, h6, ul, ol, pre, blockquote, table, hr) {
+  margin: 0.55em 0;
+}
+.aw-msg-text > :first-child { margin-top: 0; }
+.aw-msg-text > :last-child { margin-bottom: 0; }
+.aw-msg-text :where(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+  font-weight: 700;
+}
+.aw-msg-text :where(h1, h2) { font-size: 1.18em; }
+.aw-msg-text :where(ol, ul) { padding-inline-start: 1.6em; }
+.aw-msg-text blockquote { padding-inline-start: 0.8em; }
+.aw-msg-text a { color: inherit; }
+.aw-msg-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  padding: 0.12em 0.32em;
+}
+.aw-msg-text pre {
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+  padding: 10px 12px;
+  cursor: text;
+}
+.aw-msg-text pre code { padding: 0; }
+.aw-msg-text img { max-width: 100%; height: auto; }
+.aw-msg-text table { width: 100%; border-collapse: collapse; }
+.aw-msg-text :where(th, td) { padding: 0.25em 0.55em; }
+.aw-msg-text hr { height: 1px; border: 0; }
+
+.raft-mention-pill {
+  display: inline-block;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: var(--raft-yellow);
+  border: 1px solid var(--raft-ink);
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.raft-channel-pill {
+  display: inline-block;
+  padding: 0 6px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #fbd0e5;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+/* 1:1 Raft Task Badge Pill (#1, #2 @Agent) */
+.aw-task-chip.raft-task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  margin-right: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(27, 27, 25, 0.15);
+  background: #fde2d2;
+  color: var(--raft-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.aw-task-chip.raft-task-pill.todo {
+  background: #fde2d2;
+}
+.aw-task-chip.raft-task-pill.in_progress {
+  background: #d3f0fb;
+}
+.aw-task-chip.raft-task-pill.in_review {
+  background: #e8dff8;
+}
+.aw-task-chip.raft-task-pill.done {
+  background: #d4f4d7;
+}
+.aw-task-chip.raft-task-pill.closed {
+  background: #e5e5e2;
+  color: var(--raft-muted);
+}
+.aw-task-chip.raft-task-pill em {
+  font-style: normal;
+  font-weight: 700;
+}
+.raft-task-sq {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1.5px solid var(--raft-ink);
+  background: #fb923c;
+}
+.raft-task-sq.in_progress {
+  background: #38bdf8;
+}
+.raft-task-sq.in_review {
+  background: #a855f7;
+}
+.raft-task-sq.done {
+  background: #4ade80;
+}
+.raft-task-sq.closed {
+  background: #9ca3af;
+}
+
+/* Inline Agent Responses & Live Answering Presence Card */
+.raft-thread-preview-box {
+  margin-top: 8px;
+  padding: 12px 14px;
+  max-width: 720px;
+  border-radius: 16px;
+  background: #f4f4f1;
+  border: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+.raft-thread-preview-box:hover {
+  background: #ecebe6;
+}
+.raft-thread-preview-box.is-only-answering {
+  padding: 6px;
+}
+.raft-inline-reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.raft-thread-inline-row.raft-inline-reply-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--raft-ink);
+}
+.raft-inline-reply-list > .raft-inline-reply-card + .raft-inline-reply-card {
+  padding-top: 10px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+.raft-inline-reply-avatar {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.raft-inline-reply-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.raft-inline-reply-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  line-height: 1.3;
+}
+.raft-inline-author {
+  color: var(--raft-ink);
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.raft-inline-agent-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--raft-muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-thread-inline-row time {
+  color: var(--raft-muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* Live Agent Answering Presence Card */
+.raft-agent-answering-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.raft-agent-answering-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.raft-agent-answering-card > :first-child {
+  flex-shrink: 0;
+}
+.raft-answering-head,
+.raft-run-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.raft-answering-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.raft-run-elapsed {
+  min-width: 68px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion=low]) .raft-run-spinner {
+    animation: raftRunSpin 1s linear infinite;
+  }
+}
+@keyframes raftRunSpin {
+  to { transform: rotate(360deg); }
+}
+
+.raft-thread-preview-head.raft-inline-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.aw-thread-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 3px 8px;
+  margin-left: -6px;
+  border-radius: 8px;
+  color: var(--raft-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.aw-thread-link:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--raft-ink);
+}
+.aw-thread-link strong {
+  font-weight: 600;
+}
+.raft-pink-count {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-thread-last {
+  color: var(--raft-muted);
+  font-size: 11px;
+}
+
+/* Reaction & Saved Pills */
+.raft-msg-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.raft-reaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  background: #f5f4ef;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-reaction-pill.active {
+  background: #fef9c3;
+  border-color: var(--raft-ink);
+}
+.raft-reaction-pill.saved {
+  background: #f3f2ec;
+}
+
+/* 1:1 Raft Hover Action Toolbar & Context Menu */
+.raft-msg-hover-bar {
+  position: absolute;
+  top: -12px;
+  right: 14px;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+  z-index: 15;
+}
+.aw-msg.raft-msg-row:hover .raft-msg-hover-bar {
+  display: inline-flex;
+}
+.raft-hover-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--raft-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.raft-hover-btn:hover,
+.raft-hover-btn.active {
+  background: var(--raft-yellow);
+}
+
+.raft-reaction-popover {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-paper);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  z-index: 25;
+}
+.raft-reaction-popover button,
+.raft-context-reactions button {
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.raft-reaction-popover button:hover,
+.raft-context-reactions button:hover {
+  background: #fef3c7;
+}
+
+.raft-context-menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  width: 224px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-paper);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+.raft-context-time {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-context-reactions {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 4px 6px;
+  border-bottom: 1px solid var(--raft-border);
+  margin-bottom: 2px;
+}
+.raft-context-menu button[role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--raft-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.raft-context-menu button[role='menuitem']:hover,
+.raft-context-menu button[role='menuitem'].highlight-convert {
+  background: #fef3c7;
+  font-weight: 600;
+}
+
+/* 1:1 Raft Inline Artifact Card */
+.raft-artifact-card {
+  margin-top: 8px;
+  max-width: 440px;
+  border-radius: 10px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.raft-artifact-card:hover {
+  border-color: var(--raft-ink);
+}
+.raft-artifact-preview {
+  padding: 12px 14px 0;
+  background: #f3f2ec;
+  border-bottom: 1px solid var(--raft-border);
+}
+.raft-artifact-mini-sheet {
+  padding: 10px 12px;
+  border-radius: 6px 6px 0 0;
+  background: var(--raft-paper);
+  border: 1px solid var(--raft-border);
+  border-bottom: 0;
+}
+.raft-artifact-mini-sheet small {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #3b82f6;
+  letter-spacing: 0.04em;
+}
+.raft-artifact-mini-sheet strong {
+  display: block;
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+.raft-artifact-mini-sheet p {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--raft-muted);
+}
+.raft-artifact-footer {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--raft-paper);
+}
+.raft-art-type-icon {
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--raft-border);
+  background: #f5f4ef;
+  font-size: 10px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-art-meta {
+  flex: 1;
+  min-width: 0;
+}
+.raft-art-meta strong {
+  font-size: 13px;
+}
+.raft-art-meta p {
+  margin: 2px 0 6px;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+.raft-art-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--raft-muted);
+}
+.raft-art-ch {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f3f2ec;
+  color: var(--raft-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-art-ver {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--raft-border);
+  background: #f5f4ef;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ============================================================================
+ * 1:1 Raft Composer Box & Autocomplete Popover (Adaptive Light & Dark)
+ * ========================================================================== */
+.aw-composer.raft-composer-box {
+  position: relative;
+  margin: 8px 16px 14px;
+  padding: 10px 14px 8px 14px;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.06) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 0 !important;
+  box-sizing: border-box;
+}
+
+.raft-composer-input-row {
+  width: 100%;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+.raft-composer-input-row textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  color: #1b1b19 !important;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', sans-serif;
+  padding: 2px 0 4px;
+  min-height: 24px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.raft-composer-input-row textarea::placeholder {
+  color: #8e8e8a !important;
+}
+
+/* Toolbar */
+.raft-composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border: 0 !important;
+}
+
+.raft-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.raft-composer-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #8e8e8a !important;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.raft-composer-icon-btn:hover {
+  color: #1b1b19 !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+/* Meta controls (Right) */
+.raft-composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.raft-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: #5a5955;
+}
+.raft-check-label input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1.5px #8e8e8a;
+  margin: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+  position: relative;
+  flex-shrink: 0;
+}
+.raft-check-label:hover input[type="checkbox"] {
+  box-shadow: inset 0 0 0 1.5px #1b1b19;
+}
+.raft-check-label input[type="checkbox"]:checked {
+  background: #1b1b19;
+  box-shadow: inset 0 0 0 1.5px #1b1b19;
+}
+.raft-check-label input[type="checkbox"]:checked::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+.raft-check-label input[type="checkbox"]:focus-visible {
+  outline: 2px solid #fe98c2;
+  outline-offset: 2px;
+}
+.raft-check-text {
+  font-size: 13px;
+  color: #5a5955;
+}
+
+/* 1:1 Raft Pink Send Button */
+.raft-send-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px !important;
+  border: 0 !important;
+  background: #fe98c2 !important;
+  color: #181816 !important;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+.raft-send-btn:hover:not(:disabled) {
+  background: #ffa8cc !important;
+  transform: translateY(-0.5px);
+}
+.raft-send-btn:active:not(:disabled) {
+  background: #f48bb8 !important;
+  transform: translateY(0);
+}
+.raft-send-btn:disabled {
+  opacity: 1 !important;
+  background: var(--surface-disabled-bg, #e5e5ea) !important;
+  color: var(--surface-disabled-text, #8e8e93) !important;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* 1:1 Raft Autocomplete Suggestion Popover (Figure 1) */
+.raft-composer-suggestions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  background: #ffffff !important;
+  border-radius: 10px !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 16px 36px rgba(0, 0, 0, 0.14) !important;
+  max-height: 230px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0;
+  user-select: none;
+  border: 0 !important;
+}
+.raft-suggestion-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 14px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+.raft-suggestion-option.active {
+  background: #fef08a !important;
+}
+.raft-suggestion-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.raft-suggestion-avatar .aw-avatar.raft-avatar {
+  width: 20px !important;
+  height: 20px !important;
+  font-size: 11px !important;
+  border-radius: 4px !important;
+}
+.raft-suggestion-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #1b1b19;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.raft-suggestion-badge {
+  padding: 1.5px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: #f0eee6;
+  color: #5a5955;
+}
+.raft-suggestion-badge.human {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.raft-suggestion-handle {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: #8e8e8a;
+  white-space: nowrap;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', sans-serif;
+}
+
+/* ============================================================================
+ * Raft Dark Mode Composer & Popover Overrides (Matches Figure 1 1:1)
+ * ========================================================================== */
+[data-theme='dark'] .aw-composer.raft-composer-box {
+  background: #242422 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+}
+[data-theme='dark'] .raft-composer-input-row textarea {
+  color: #f0f0ee !important;
+}
+[data-theme='dark'] .raft-composer-input-row textarea::placeholder {
+  color: var(--surface-placeholder, #a8a8ad) !important;
+  opacity: 1;
+}
+[data-theme='dark'] .raft-composer-icon-btn {
+  color: #8e8e8a !important;
+}
+[data-theme='dark'] .raft-composer-icon-btn:hover {
+  color: #f0f0ee !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+[data-theme='dark'] .raft-check-label {
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-check-label input[type="checkbox"] {
+  background: #1c1c1a;
+  box-shadow: inset 0 0 0 1.5px #8e8e8a;
+}
+[data-theme='dark'] .raft-check-label:hover input[type="checkbox"] {
+  box-shadow: inset 0 0 0 1.5px #d2d2cf;
+}
+[data-theme='dark'] .raft-check-label input[type="checkbox"]:checked {
+  background: #1c1c1a;
+  box-shadow: inset 0 0 0 1.5px #f0f0ee;
+}
+[data-theme='dark'] .raft-check-label input[type="checkbox"]:checked::after {
+  border-left-color: #f0f0ee;
+  border-bottom-color: #f0f0ee;
+}
+[data-theme='dark'] .raft-check-text {
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-composer-suggestions {
+  background: #2a2a27 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 16px 36px rgba(0, 0, 0, 0.55) !important;
+}
+[data-theme='dark'] .raft-suggestion-option.active {
+  background: #383835 !important;
+}
+[data-theme='dark'] .raft-suggestion-name {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-suggestion-badge {
+  background: #1f1f1d;
+  color: #a8a8a4;
+}
+[data-theme='dark'] .raft-suggestion-badge.human {
+  background: #123038;
+  color: #38bdf8;
+}
+[data-theme='dark'] .raft-suggestion-handle {
+  color: #767674;
+}
+.raft-channel-title-btn {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+  border-radius: 4px;
+  text-align: left;
+}
+.raft-channel-title-btn:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--surface-hint, #8e8e8a);
+  text-underline-offset: 4px;
+}
+.raft-suggestion-group-label {
+  padding: 6px 14px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #8e8e8a;
+  user-select: none;
+}
+[data-theme='dark'] .raft-suggestion-group-label {
+  color: #8a8a86;
+}
+.channel-overflow-visibility-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  color: var(--foreground-muted, #767674);
+  background: transparent;
+}
+[data-theme='dark'] .channel-overflow-visibility-badge {
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #a8a8a4;
+}
+.raft-suggestion-handle {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: #767674;
+  white-space: nowrap;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', sans-serif;
+}
+.raft-pink-cta {
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-pink);
+  color: var(--raft-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.aw-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid #d33b33;
+  background: #d33b33;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.aw-confirm-body {
+  padding: 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--raft-ink);
+}
+.aw-confirm-body p {
+  margin: 0 0 8px;
+}
+.aw-confirm-body p:last-child {
+  margin-bottom: 0;
+}
+
+/* ============================================================================
+ * 1:1 Raft Task Board & List View (13-task-board.png)
+ * ========================================================================== */
+.raft-tasks-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.raft-task-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--raft-border);
+  flex-wrap: wrap;
+}
+.raft-task-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.raft-filter-pill,
+.raft-task-search {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-paper);
+  color: var(--raft-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.raft-view-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f0efe9;
+  border: 1px solid var(--raft-border);
+}
+.raft-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--raft-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-view-toggle button.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+  color: var(--raft-ink);
+  font-weight: 700;
+}
+
+.raft-task-runs {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 35%;
+  overflow: auto;
+  padding: 12px 18px;
+}
+.raft-task-runs h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.raft-task-runs ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.raft-task-run {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 10px 4px 4px;
+}
+.raft-task-run-link {
+  display: grid;
+  flex: 1 1 11rem;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.raft-task-run-link > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raft-task-run-link small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.aw-board.raft-five-col-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(210px, 1fr));
+  gap: 12px;
+  padding: 14px 18px;
+  overflow: auto;
+}
+.aw-col.raft-board-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.aw-col.raft-board-col header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 10px;
+  font-size: 12px;
+}
+.aw-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.aw-empty-col {
+  padding: 18px 8px;
+  border-radius: 8px;
+  border: 1px dashed var(--raft-border);
+  color: var(--raft-muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+.aw-task-card.raft-board-card {
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+.aw-task-card.raft-board-card:hover {
+  border-color: var(--raft-ink);
+}
+.raft-card-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.aw-task-title,
+.raft-list-title-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--raft-ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.aw-task-title:hover,
+.raft-list-title-btn:hover {
+  text-decoration: underline;
+}
+.raft-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.raft-status-select {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(27, 27, 25, 0.2);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.raft-status-select.todo {
+  background: #fde2d2;
+}
+.raft-status-select.in_progress {
+  background: #d3f0fb;
+}
+.raft-status-select.in_review {
+  background: #e8dff8;
+}
+.raft-status-select.done {
+  background: #d4f4d7;
+}
+.raft-status-select.closed {
+  background: #e5e5e2;
+}
+.raft-card-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.raft-card-claim,
+.raft-claim-btn {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-yellow);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.aw-task-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 4px;
+}
+.aw-task-actions button,
+.aw-approve,
+.aw-reject {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.aw-approve {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+.aw-reject {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #b91c1c;
+}
+
+/* ============================================================================
+ * Right-Hand Thread Panel & Artifact Viewer Panel
+ * ========================================================================== */
+.aw-thread.raft-thread-pane,
+.aw-thread.raft-artifact-pane {
+  border-left: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.aw-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  height: 52px;
+  border-bottom: 1px solid var(--raft-border);
+  flex-shrink: 0;
+}
+.raft-thread-head-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.raft-thread-head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.aw-thread-head strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.raft-thread-channel-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(27, 27, 25, 0.06);
+  color: var(--raft-ink) !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.raft-thread-head-sub,
+.aw-thread-head span {
+  font-size: 11.5px;
+  color: var(--raft-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.raft-thread-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.raft-convert-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-ink);
+  background: var(--raft-yellow);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aw-thread-task.raft-thread-task-card {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--raft-border);
+  background: #faf9f5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aw-thread-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #fde2d2;
+}
+.aw-badge.in_progress {
+  background: #d3f0fb;
+}
+.aw-badge.in_review {
+  background: #e8dff8;
+}
+.aw-badge.done {
+  background: #d4f4d7;
+}
+.aw-badge.closed {
+  background: #e5e5e2;
+}
+.aw-hops {
+  font-size: 11px;
+  color: var(--raft-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.aw-thread-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.aw-thread-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+.aw-thread-controls select,
+.aw-thread-controls button {
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  font-size: 11.5px;
+}
+.aw-approval-box {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid #d8b4fe;
+  background: #faf5ff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aw-approval-box p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b21a8;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.aw-approval-box input {
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--raft-border);
+  font-size: 12px;
+}
+.aw-approval-box div {
+  display: flex;
+  gap: 6px;
+}
+.raft-thread-trace-toggle button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: var(--raft-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.raft-mini-traces {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--raft-paper);
+  border: 1px solid var(--raft-border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.raft-mini-trace-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.raft-mini-trace-row span {
+  flex: 1;
+  color: var(--raft-muted);
+}
+.aw-thread-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.raft-thread-root-card {
+  border-radius: 12px;
+  background: rgba(27, 27, 25, 0.03);
+  padding: 2px;
+}
+.raft-thread-root-card .aw-msg.raft-msg-row:hover {
+  background: transparent;
+}
+.raft-thread-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--raft-muted);
+  padding: 4px 2px;
+  user-select: none;
+}
+.raft-thread-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--raft-border);
+}
+
+/* Artifact Right Pane */
+.raft-art-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.raft-art-pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px;
+}
+.raft-art-doc .raft-art-eyebrow {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #2563eb;
+  letter-spacing: 0.05em;
+}
+.raft-art-doc h1 {
+  margin: 4px 0 4px;
+  font-size: 20px;
+}
+.raft-art-doc .raft-art-meta {
+  font-size: 12px;
+  color: var(--raft-muted);
+  margin-bottom: 14px;
+}
+.raft-art-quote {
+  margin: 8px 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid #3b82f6;
+  background: #f8fafc;
+  border-radius: 0 7px 7px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.raft-art-quote mark {
+  background: #fef08a;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.raft-art-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.raft-art-kpi {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+}
+.raft-art-kpi span {
+  display: block;
+  font-size: 10px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-art-kpi strong {
+  display: block;
+  font-size: 18px;
+  margin: 3px 0;
+}
+.raft-art-kpi em {
+  font-style: normal;
+  font-size: 11px;
+  color: #16a34a;
+  font-weight: 600;
+}
+.raft-art-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.raft-art-table th,
+.raft-art-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--raft-border);
+  text-align: left;
+}
+.pill-done {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #d4f4d7;
+  font-weight: 700;
+  font-size: 11px;
+}
+.pill-review {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #e8dff8;
+  font-weight: 700;
+  font-size: 11px;
+}
+.raft-art-comments-sec {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--raft-border);
+}
+.raft-art-comment-item {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #faf9f5;
+  border: 1px solid var(--raft-border);
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.raft-art-comment-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.raft-art-anchor {
+  margin: 0 0 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--raft-yellow);
+  color: var(--raft-muted);
+  font-size: 11.5px;
+}
+.raft-art-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.raft-art-comment-form input {
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  font-size: 12px;
+}
+.raft-art-comment-row {
+  display: flex;
+  gap: 6px;
+}
+.raft-art-comment-row input {
+  flex: 1;
+}
+
+/* ============================================================================
+ * Activity, Agents Directory, Workspace File Tree & Computers Views
+ * ========================================================================== */
+.raft-activity-pills {
+  display: flex;
+  gap: 6px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--raft-border);
+}
+.raft-act-pill {
+  padding: 4px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: #f3f2ec;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-act-pill.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+  font-weight: 700;
+}
+.raft-activity-item {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  cursor: pointer;
+}
+.raft-activity-item:hover {
+  border-color: var(--raft-ink);
+}
+.raft-activity-item-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-act-task-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 13.5px;
+}
+.raft-act-body {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--raft-ink);
+}
+.raft-act-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.raft-badge-you {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--raft-yellow);
+  border: 1px solid var(--raft-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.raft-badge-new {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--raft-pink);
+  border: 1px solid var(--raft-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Agents Directory & Detail */
+.raft-agents-directory {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+.raft-agents-sublist {
+  border-right: 1px solid var(--raft-border);
+  background: #faf9f5;
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+.raft-agents-subhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.raft-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.raft-agent-row.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+}
+.raft-agent-row div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.raft-agent-row strong {
+  font-size: 12.5px;
+}
+.raft-agent-row small {
+  font-size: 11px;
+  color: var(--raft-muted);
+}
+
+.raft-agent-detail-main,
+.raft-agent-detail-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.raft-agent-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--raft-border);
+}
+.raft-agent-top-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.raft-agent-top-id strong {
+  display: block;
+  font-size: 14px;
+}
+.raft-agent-top-id span {
+  font-size: 11.5px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-agent-top-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.raft-profile-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.raft-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.raft-profile-hero-info h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.raft-handle {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-hero-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.raft-tag-neutral,
+.raft-tag-runtime,
+.raft-tag-status {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #f3f2ec;
+}
+.raft-tag-runtime {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.raft-tag-status.working {
+  background: #fef3c7;
+  color: #a16207;
+}
+.raft-tag-status.error {
+  background: #ffedd5;
+  color: #c2410c;
+}
+.raft-tag-status.stopped {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+.raft-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+}
+.raft-info-kv span {
+  display: block;
+  font-size: 11px;
+  color: var(--raft-muted);
+}
+.raft-info-kv strong,
+.raft-info-kv code {
+  font-size: 12.5px;
+}
+.raft-profile-form-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.aw-field input,
+.aw-field textarea,
+.aw-field select {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+.raft-runtime-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Workspace File Tree */
+.raft-workspace-explorer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.raft-ws-path {
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--raft-border);
+  font-size: 12px;
+  color: var(--raft-muted);
+  background: #faf9f5;
+}
+.raft-ws-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+.raft-ws-tree {
+  border-right: 1px solid var(--raft-border);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.raft-ws-tree-head {
+  padding: 4px 8px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--raft-muted);
+}
+.raft-ws-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: left;
+  cursor: pointer;
+}
+.raft-ws-file.active {
+  background: #e0f2fe;
+  font-weight: 700;
+}
+.raft-ws-viewer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 18px;
+}
+.raft-ws-viewer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.raft-ws-preview {
+  flex: 1;
+  margin: 0;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-y: auto;
+}
+.raft-ws-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.raft-ws-editor textarea {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+
+/* Computers View */
+.raft-computer-body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.raft-computer-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.raft-computer-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.raft-conn-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #dcfce7;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.raft-computer-specs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+}
+.raft-computer-specs span {
+  display: block;
+  font-size: 11px;
+  color: var(--raft-muted);
+}
+.raft-runtime-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.raft-rt-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.raft-rt-badge.missing {
+  background: #e5e5e2;
+  color: var(--raft-muted);
+}
+.raft-computer-agent-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid var(--raft-border);
+  overflow: hidden;
+}
+.raft-computer-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--raft-border);
+  cursor: pointer;
+}
+.raft-computer-agent-row:hover {
+  background: #faf9f5;
+}
+.raft-ca-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.raft-ca-text span {
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+
+/* ============================================================================
+ * Traces, Inbox, Cards & Modals
+ * ========================================================================== */
+.aw-traces,
+.aw-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aw-trace-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.aw-trace-table th,
+.aw-trace-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--raft-border);
+  text-align: left;
+  vertical-align: top;
+}
+.aw-trace-out {
+  color: var(--raft-muted);
+  margin-top: 2px;
+}
+.aw-trace-err {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.aw-ingest-form {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--raft-border);
+  background: #faf9f5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aw-ingest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw-ingest-row input,
+.aw-ingest-row select,
+.aw-ingest-form textarea {
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  font-size: 12.5px;
+}
+.aw-ingest-row input {
+  flex: 1;
+}
+
+.aw-card {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--raft-border);
+  background: var(--raft-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aw-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw-tag {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f3f2ec;
+  font-size: 11px;
+  font-weight: 700;
+}
+.aw-muted {
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+.aw-card-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.aw-card-bar input {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  font-size: 12px;
+}
+.aw-result {
+  margin: 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: #faf9f5;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* Modals */
+.aw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 27, 25, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 90;
+  padding: 20px;
+}
+.aw-modal {
+  width: min(680px, 100%);
+  max-height: 86vh;
+  border-radius: 14px;
+  border: 1.5px solid var(--raft-ink);
+  background: var(--raft-paper);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.aw-modal.raft-dialog {
+  width: min(460px, 100%);
+}
+.aw-modal.raft-search-modal {
+  width: min(640px, 100%);
+}
+.aw-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--raft-border);
+}
+.aw-modal-head button {
+  margin-left: auto;
+}
+.raft-dialog-form {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+.raft-vis-toggle {
+  display: inline-flex;
+  gap: 6px;
+}
+.raft-vis-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.raft-vis-toggle button.active {
+  background: var(--raft-yellow);
+  border-color: var(--raft-ink);
+  font-weight: 700;
+}
+.raft-member-checklist {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--raft-border);
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.raft-member-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.aw-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--raft-border);
+}
+
+/* Memory section in profile */
+.aw-memory-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.aw-memory-form input {
+  flex: 1;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  font-size: 12px;
+}
+.aw-memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.aw-memory-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--raft-border);
+  background: #faf9f5;
+  font-size: 12px;
+}
+.aw-mem-src {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.aw-mem-text {
+  flex: 1;
+}
+
+/* Search Modal */
+.raft-search-bar-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--raft-ink);
+}
+.raft-search-bar-top input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  font-size: 14px;
+}
+.raft-search-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--raft-border);
+  background: #faf9f5;
+}
+.raft-search-filters select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--raft-border);
+  font-size: 12px;
+}
+.raft-search-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--raft-muted);
+}
+.raft-search-results {
+  max-height: 360px;
+  overflow-y: auto;
+}
+.raft-search-row {
+  display: flex;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--raft-border);
+  cursor: pointer;
+}
+.raft-search-row:hover {
+  background: #fef9c3;
+}
+.raft-search-row-head {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.raft-search-row-head span,
+.raft-search-row-head time {
+  color: var(--raft-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.raft-search-row p {
+  margin: 0;
+  font-size: 13px;
+}
+.raft-search-hit {
+  background: var(--raft-yellow);
+  border: 1px solid var(--raft-ink);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-weight: 700;
+}
+
+/* Collapsed Secondary Sidebar in Agent Workspace */
+.raft-workspace-grid.sidebar-collapsed {
+  grid-template-columns: 46px 0px minmax(0, 1fr);
+}
+.raft-workspace-grid.sidebar-collapsed.with-thread {
+  grid-template-columns: 46px 0px minmax(0, 1fr) var(--raft-right-pane-width, 390px);
+}
+/* ============================================================================
+ * 1:1 Raft "创建 Agent" Modal (https://app.raft.build/s/cloudagent/members)
+ * ========================================================================== */
+.raft-create-agent-modal {
+  width: 480px;
+  max-width: 92vw;
+  background: #20201e;
+  border-radius: 14px !important;
+  border: 0 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 48px rgba(0, 0, 0, 0.6) !important;
+  padding: 20px 22px 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #f0f0ee;
+  box-sizing: border-box;
+  max-height: 92vh;
+  overflow-y: auto;
+  position: relative;
+  user-select: none;
+}
+[data-theme='light'] .raft-create-agent-modal {
+  background: #ffffff;
+  color: #1b1b19;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 24px 48px rgba(0, 0, 0, 0.16) !important;
+}
+
+.raft-ca-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.raft-ca-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: inherit;
+}
+.raft-ca-close-btn {
+  border: 0;
+  background: transparent;
+  color: #8e8e8a;
+  cursor: pointer;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.raft-ca-close-btn:hover {
+  color: #f0f0ee;
+  background: rgba(255, 255, 255, 0.08);
+}
+[data-theme='light'] .raft-ca-close-btn:hover {
+  color: #1b1b19;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.raft-ca-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.raft-ca-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.raft-ca-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.raft-ca-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #a8a8a4;
+}
+[data-theme='light'] .raft-ca-label {
+  color: #5a5955;
+}
+
+.raft-ca-optional {
+  color: #767674;
+  font-size: 12px;
+  margin-left: 6px;
+}
+
+.raft-ca-dice-btn {
+  border: 0;
+  background: transparent;
+  color: #8e8e8a;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+.raft-ca-dice-btn:hover {
+  color: #f0f0ee;
+  transform: rotate(25deg);
+}
+[data-theme='light'] .raft-ca-dice-btn:hover {
+  color: #1b1b19;
+}
+
+.raft-ca-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  border-radius: 8px !important;
+  border: 0 !important;
+  background: #181816;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  color: #f0f0ee;
+  padding: 0 12px;
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+  transition: box-shadow 0.15s ease;
+}
+.raft-ca-input:focus {
+  box-shadow: inset 0 0 0 1.5px #fe98c2 !important;
+}
+[data-theme='light'] .raft-ca-input {
+  background: #f7f7f5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
+  color: #1b1b19;
+}
+[data-theme='light'] .raft-ca-input:focus {
+  box-shadow: inset 0 0 0 1.5px #fe98c2 !important;
+}
+
+.raft-ca-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 84px;
+  border-radius: 8px !important;
+  border: 0 !important;
+  background: #181816;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  color: #f0f0ee;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+  font-family: inherit;
+  transition: box-shadow 0.15s ease;
+}
+.raft-ca-textarea:focus {
+  box-shadow: inset 0 0 0 1.5px #fe98c2 !important;
+}
+.raft-ca-textarea::placeholder {
+  color: var(--surface-placeholder, #a8a8ad);
+  opacity: 1;
+}
+[data-theme='light'] .raft-ca-textarea {
+  background: #f7f7f5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
+  color: #1b1b19;
+}
+[data-theme='light'] .raft-ca-textarea::placeholder {
+  color: #a8a8a4;
+}
+
+.raft-ca-char-count {
+  font-size: 11.5px;
+  color: #767674;
+  text-align: right;
+  margin-top: 2px;
+}
+
+.raft-ca-select-trigger {
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  border-radius: 8px !important;
+  border: 0 !important;
+  background: #181816;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  color: #f0f0ee;
+  padding: 0 12px;
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: inherit;
+  transition: box-shadow 0.15s ease;
+}
+.raft-ca-select-trigger:hover,
+.raft-ca-select-trigger.open {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24) !important;
+}
+[data-theme='light'] .raft-ca-select-trigger {
+  background: #f7f7f5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
+  color: #1b1b19;
+}
+[data-theme='light'] .raft-ca-select-trigger:hover,
+[data-theme='light'] .raft-ca-select-trigger.open {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22) !important;
+}
+
+.raft-ca-chevron {
+  color: #8e8e8a;
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+.raft-ca-chevron.rotate {
+  transform: rotate(180deg);
+}
+
+/* 1:1 Raft Dropdown Popover */
+.raft-ca-dropdown-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 120;
+  background: #242422 !important;
+  border-radius: 10px !important;
+  border: 0 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+  padding: 6px 0;
+  overflow: hidden;
+  animation: raftMenuFadeIn 0.12s ease-out;
+}
+[data-theme='light'] .raft-ca-dropdown-popover {
+  background: #ffffff !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 12px 28px rgba(0, 0, 0, 0.16) !important;
+}
+
+.raft-ca-dropdown-group-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #8e8e8a;
+  padding: 6px 14px 4px 14px;
+}
+
+.raft-ca-dropdown-option {
+  height: 34px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 13.5px;
+  color: #d2d2cf;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+.raft-ca-dropdown-option:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f0f0ee;
+}
+.raft-ca-dropdown-option.active {
+  color: #f0f0ee;
+  font-weight: 600;
+}
+[data-theme='light'] .raft-ca-dropdown-option {
+  color: #4b4b47;
+}
+[data-theme='light'] .raft-ca-dropdown-option:hover {
+  background: #f5f4ef;
+  color: #1b1b19;
+}
+[data-theme='light'] .raft-ca-dropdown-option.active {
+  color: #1b1b19;
+  font-weight: 600;
+}
+
+.raft-ca-check-icon {
+  color: #f0f0ee;
+}
+[data-theme='light'] .raft-ca-check-icon {
+  color: #1b1b19;
+}
+
+.raft-ca-dropdown-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 4px 0;
+}
+[data-theme='light'] .raft-ca-dropdown-divider {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.raft-ca-dropdown-action-btn {
+  width: 100%;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  padding: 0 14px;
+  text-align: left;
+  font-size: 13px;
+  color: #8e8e8a;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+  font-family: inherit;
+}
+.raft-ca-dropdown-action-btn:hover {
+  color: #f0f0ee;
+  background: rgba(255, 255, 255, 0.05);
+}
+[data-theme='light'] .raft-ca-dropdown-action-btn:hover {
+  color: #1b1b19;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.raft-ca-field-hint {
+  font-size: 12px;
+  color: #8e8e8a;
+  margin-top: 2px;
+}
+
+/* Fast Mode Card */
+.raft-ca-fast-mode-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.raft-ca-fast-mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px !important;
+  border: 0 !important;
+  background: #181816;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  cursor: pointer;
+  user-select: none;
+}
+[data-theme='light'] .raft-ca-fast-mode-card {
+  background: #f7f7f5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
+}
+
+.raft-ca-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #181816;
+  box-shadow: inset 0 0 0 1.5px #8e8e8a;
+  margin: 2px 0 0 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+  position: relative;
+  flex-shrink: 0;
+}
+.raft-ca-checkbox:hover {
+  box-shadow: inset 0 0 0 1.5px #f0f0ee;
+}
+.raft-ca-checkbox:checked {
+  background: #f0f0ee;
+  box-shadow: inset 0 0 0 1.5px #f0f0ee;
+}
+.raft-ca-checkbox:checked::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid #181816;
+  border-bottom: 2px solid #181816;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+[data-theme='light'] .raft-ca-checkbox {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1.5px #8e8e8a;
+}
+[data-theme='light'] .raft-ca-checkbox:checked {
+  background: #1b1b19;
+  box-shadow: inset 0 0 0 1.5px #1b1b19;
+}
+[data-theme='light'] .raft-ca-checkbox:checked::after {
+  border-left-color: #ffffff;
+  border-bottom-color: #ffffff;
+}
+
+.raft-ca-fast-mode-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.raft-ca-fast-mode-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f0f0ee;
+}
+[data-theme='light'] .raft-ca-fast-mode-title {
+  color: #1b1b19;
+}
+.raft-ca-fast-mode-desc {
+  margin: 0;
+  font-size: 12px;
+  color: #8e8e8a;
+  line-height: 1.4;
+}
+
+.raft-ca-fast-mode-note {
+  font-size: 12px;
+  color: #767674;
+  margin-top: 2px;
+}
+
+/* Advanced Collapsible */
+.raft-ca-advanced-wrap {
+  margin-top: 2px;
+}
+.raft-ca-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #8e8e8a;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 0;
+  transition: color 0.15s ease;
+  font-family: inherit;
+}
+.raft-ca-advanced-toggle:hover {
+  color: #f0f0ee;
+}
+[data-theme='light'] .raft-ca-advanced-toggle:hover {
+  color: #1b1b19;
+}
+.raft-ca-advanced-arrow {
+  transition: transform 0.15s ease;
+}
+.raft-ca-advanced-arrow.open {
+  transform: rotate(90deg);
+}
+
+.raft-ca-advanced-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+}
+[data-theme='light'] .raft-ca-advanced-body {
+  background: rgba(0, 0, 0, 0.03);
+}
+.raft-ca-adv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.raft-ca-adv-field label {
+  font-size: 12px;
+  color: #8e8e8a;
+}
+
+/* Modal Footer */
+.raft-ca-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 8px;
+}
+.raft-ca-cancel-btn {
+  border: 0;
+  background: transparent;
+  color: #f0f0ee;
+  font-size: 13.5px;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
+  font-family: inherit;
+}
+.raft-ca-cancel-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-theme='light'] .raft-ca-cancel-btn {
+  color: #5a5955;
+}
+[data-theme='light'] .raft-ca-cancel-btn:hover {
+  color: #1b1b19;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.raft-ca-create-btn {
+  border: 0 !important;
+  background: #fe98c2 !important;
+  color: #181816 !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 6px 18px;
+  border-radius: 6px !important;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  font-family: inherit;
+}
+.raft-ca-create-btn:hover:not(:disabled) {
+  background: #ffa8cc !important;
+  transform: translateY(-0.5px);
+}
+.raft-ca-create-btn:active:not(:disabled) {
+  background: #f48bb8 !important;
+  transform: translateY(0);
+}
+.raft-ca-create-btn:disabled {
+  opacity: 1;
+  background: var(--surface-disabled-bg, #e5e5ea) !important;
+  color: var(--surface-disabled-text, #8e8e93) !important;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * Raft Full Dark Mode Support (1:1 with Figure 1 & Raft Design System)
+ * ========================================================================== */
+[data-theme='dark'] .agent-hub-page.raft-shell {
+  --raft-paper: #141413;
+  --raft-cream: #141413;
+  --raft-ink: #f0f0ee;
+  --raft-border: rgba(255, 255, 255, 0.08);
+  --raft-muted: #8e8e8a;
+  background: #141413;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-topbar {
+  background: #10100f;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-server-switcher h1 {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-server-sub {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-server-badge,
+[data-theme='dark'] .raft-srv-sq {
+  background: #242422;
+  color: #f8d348;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+[data-theme='dark'] .raft-live-status {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-search-trigger {
+  background: #242422;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #8e8e8a;
+  box-shadow: none;
+}
+[data-theme='dark'] .raft-search-trigger kbd {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-bell-btn {
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-bell-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+}
+[data-theme='dark'] .raft-icon-btn {
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+}
+[data-theme='dark'] .raft-icon-rail {
+  background: #10100f;
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-rail-icon {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-rail-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-rail-icon.active {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-rail.raft-sidebar,
+[data-theme='dark'] .aw-sidebar {
+  background: #141413;
+  border-right-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-rail-head,
+[data-theme='dark'] .aw-section-header,
+[data-theme='dark'] .raft-section-head {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .aw-rail-head button {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .aw-rail-head button:hover {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-nav,
+[data-theme='dark'] .aw-nav-item,
+[data-theme='dark'] .aw-channel-item {
+  color: #c4c4c0;
+}
+[data-theme='dark'] .aw-nav:hover,
+[data-theme='dark'] .aw-nav-item:hover,
+[data-theme='dark'] .aw-channel-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-nav.active,
+[data-theme='dark'] .aw-nav-item.active,
+[data-theme='dark'] .aw-channel-item.active {
+  background: #2a2a27;
+  color: #f0f0ee;
+  border-color: transparent;
+}
+[data-theme='dark'] .aw-nav b {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .aw-nav b.pink,
+[data-theme='dark'] .aw-nav b.alert {
+  background: rgba(244, 114, 182, 0.2);
+  border-color: rgba(244, 114, 182, 0.35);
+  color: #f472b6;
+}
+[data-theme='dark'] .aw-nav b.mention {
+  background: rgba(248, 211, 72, 0.2);
+  border-color: rgba(248, 211, 72, 0.35);
+  color: #fde047;
+}
+[data-theme='dark'] .aw-main.raft-paper,
+[data-theme='dark'] .raft-chat-scroll {
+  background: #1e1e1d;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-channel-head.raft-panel-header {
+  background: #141413;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-channel-head-tabs {
+  background: #141413;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-subtabs {
+  background: #141413;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-subtab {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-subtab:hover {
+  color: #f0f0ee;
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-theme='dark'] .raft-subtab.active {
+  background: #2a2a27;
+  color: #f0f0ee;
+  border-color: transparent;
+}
+[data-theme='dark'] .raft-tab-pill {
+  background: rgba(255, 255, 255, 0.08);
+  color: #a8a8a4;
+}
+[data-theme='dark'] .aw-channel-head h2 {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-channel-topic {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .aw-msg.raft-msg-row {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-msg.raft-msg-row:hover {
+  background: #242422;
+}
+[data-theme='dark'] .aw-msg.raft-msg-row.active {
+  background: #2c2c2a;
+  border-color: transparent;
+}
+[data-theme='dark'] .aw-msg.system,
+[data-theme='dark'] .aw-msg.handoff,
+[data-theme='dark'] .aw-msg.approval {
+  background: #20201e;
+  color: #f0f0ee;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .aw-msg-text {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-mention-pill {
+  background: rgba(248, 211, 72, 0.18);
+  border: 1px solid rgba(248, 211, 72, 0.35);
+  color: #fde047;
+}
+[data-theme='dark'] .raft-channel-pill {
+  background: rgba(244, 114, 182, 0.18);
+  border: 1px solid rgba(244, 114, 182, 0.35);
+  color: #f472b6;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill {
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill.todo,
+[data-theme='dark'] .aw-badge.todo,
+[data-theme='dark'] .raft-status-select.todo {
+  background: rgba(251, 146, 60, 0.2);
+  color: #fdba74;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill.in_progress,
+[data-theme='dark'] .aw-badge.in_progress,
+[data-theme='dark'] .raft-status-select.in_progress {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill.in_review,
+[data-theme='dark'] .aw-badge.in_review,
+[data-theme='dark'] .raft-status-select.in_review {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill.done,
+[data-theme='dark'] .aw-badge.done,
+[data-theme='dark'] .raft-status-select.done {
+  background: rgba(74, 222, 128, 0.2);
+  color: #86efac;
+}
+[data-theme='dark'] .aw-task-chip.raft-task-pill.closed,
+[data-theme='dark'] .aw-badge.closed,
+[data-theme='dark'] .raft-status-select.closed {
+  background: rgba(156, 163, 175, 0.2);
+  color: #9ca3af;
+}
+[data-theme='dark'] .raft-msg-hover-bar {
+  background: #242422;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+[data-theme='dark'] .raft-hover-btn {
+  color: #c4c4c0;
+}
+[data-theme='dark'] .raft-hover-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-reaction-pill {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #c4c4c0;
+}
+[data-theme='dark'] .raft-reaction-pill:hover {
+  background: #2e2e2b;
+}
+[data-theme='dark'] .raft-reaction-pill.active {
+  background: rgba(248, 211, 72, 0.2);
+  border-color: rgba(248, 211, 72, 0.4);
+  color: #fde047;
+}
+[data-theme='dark'] .raft-reaction-pill.saved {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-thread-preview-box,
+[data-theme='dark'] .raft-thread-summary-card {
+  background: #242422;
+  border: 0;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-thread-preview-box:hover,
+[data-theme='dark'] .raft-thread-summary-card:hover {
+  background: #2c2c2a;
+}
+[data-theme='dark'] .raft-inline-reply-list > .raft-inline-reply-card + .raft-inline-reply-card {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-inline-agent-tag {
+  background: rgba(255, 255, 255, 0.08);
+  color: #a8a8ad;
+}
+[data-theme='dark'] .aw-thread-link {
+  color: #a8a8ad;
+}
+[data-theme='dark'] .aw-thread-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-pink-count {
+  background: rgba(244, 114, 182, 0.2);
+  border-color: rgba(244, 114, 182, 0.35);
+  color: #f472b6;
+}
+[data-theme='dark'] .raft-thread-last {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-thread-inline-row {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-inline-author {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-inline-text {
+  color: #e4e4e0;
+}
+[data-theme='dark'] .raft-thread-inline-row time {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-artifact-card,
+[data-theme='dark'] .aw-artifact-card {
+  background: #242422;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-artifact-card:hover,
+[data-theme='dark'] .aw-artifact-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+[data-theme='dark'] .raft-artifact-preview {
+  background: #1a1a19;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-artifact-mini-sheet {
+  background: #242422;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 0;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-artifact-mini-sheet small {
+  color: #60a5fa;
+}
+[data-theme='dark'] .raft-artifact-mini-sheet strong {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-artifact-mini-sheet p {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-artifact-footer {
+  background: #242422;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-meta strong {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-meta p {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-art-tags {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-art-ch {
+  background: rgba(255, 255, 255, 0.08);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-art-type-icon {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-art-ver,
+[data-theme='dark'] .raft-art-open {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-art-open:hover {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-thread.raft-thread-pane,
+[data-theme='dark'] .aw-thread.raft-artifact-pane {
+  background: #141413;
+  border-left-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-thread-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-thread-head strong {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-thread-head span {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-thread-channel-badge {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4e4e0 !important;
+}
+[data-theme='dark'] .raft-thread-root-card {
+  background: rgba(255, 255, 255, 0.04);
+}
+[data-theme='dark'] .raft-thread-sep::after {
+  background: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .aw-thread-task.raft-thread-task-card {
+  background: #1c1c1a;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-thread-controls select,
+[data-theme='dark'] .aw-thread-controls button {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-convert-btn-sm {
+  background: #2e2e2b;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-approval-box {
+  background: #261b36;
+  border-color: rgba(168, 85, 247, 0.4);
+  color: #d8b4fe;
+}
+[data-theme='dark'] .aw-approval-box p {
+  color: #e9d5ff;
+}
+[data-theme='dark'] .aw-approval-box input {
+  background: #1a1226;
+  border-color: rgba(168, 85, 247, 0.3);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-mini-traces {
+  background: #1c1c1a;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-mini-trace-row {
+  color: #c4c4c0;
+}
+[data-theme='dark'] .raft-thread-sep {
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #767674;
+}
+[data-theme='dark'] .raft-art-quote {
+  background: #1a2233;
+  border-left-color: #3b82f6;
+  color: #cbd5e1;
+}
+[data-theme='dark'] .raft-art-kpi {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-table th,
+[data-theme='dark'] .raft-art-table td {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-comment-item {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-comment-form input {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-art-markdown {
+  background: #1a1a19;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-task-toolbar {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-filter-pill,
+[data-theme='dark'] .raft-task-search {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-view-toggle {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+[data-theme='dark'] .raft-view-toggle button {
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-view-toggle button.active {
+  background: #333330;
+  border-color: transparent;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-task-card.raft-board-card {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-task-title,
+[data-theme='dark'] .raft-list-title-btn {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-empty-col {
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #767674;
+}
+[data-theme='dark'] .raft-activity-pills {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-act-pill {
+  background: #242422;
+  border-color: transparent;
+  color: #8e8e8a;
+}
+[data-theme='dark'] .raft-act-pill.active {
+  background: #333330;
+  color: #f0f0ee;
+  border-color: transparent;
+}
+[data-theme='dark'] .raft-activity-item {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-activity-item:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+[data-theme='dark'] .raft-act-body {
+  color: #d2d2cf;
+}
+[data-theme='dark'] .raft-agents-sublist {
+  background: #141413;
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-agent-row {
+  color: #c4c4c0;
+}
+[data-theme='dark'] .raft-agent-row:hover {
+  background: #242422;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-agent-row.active {
+  background: #2a2a27;
+  color: #f0f0ee;
+}
+[data-theme='dark'] .raft-files-bar {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .raft-file-row {
+  background: #20201e;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-modal {
+  background: #1c1c1a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-modal-head {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-modal-foot {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+[data-theme='dark'] .aw-confirm-body {
+  color: #f0f0ee;
+}
+[data-theme='dark'] .aw-inline-form input {
+  background: #242422;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f0f0ee;
+}
+
+
+.agent-history-controls {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.agent-history-controls button,
+.aw-error button:not([aria-label]),
+.raft-run-stop {
+  border: 0;
+  border-radius: var(--surface-radius-sm);
+  background: var(--surface-cover-control);
+  color: inherit;
+  cursor: pointer;
+  padding: 5px 9px;
+}
+
+:is(.agent-history-controls button, .aw-error button, .raft-run-stop):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.aw-error button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.raft-recalled-message {
+  color: var(--muted);
+  font-style: italic;
+}

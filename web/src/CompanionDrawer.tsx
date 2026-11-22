@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   MessageSquareText,
   Bot,
@@ -7,19 +7,21 @@ import {
   Send,
   X,
   ArrowUpRight,
-  PanelLeftClose,
-  PanelLeftOpen,
-  FileText,
-  Terminal,
-  CheckCircle2
+  Inbox
 } from 'lucide-react'
 import {
   type MonitorBoard,
-  type MonitorWidget,
   formatMetricValue,
-  Sparkline,
-  LiveTelemetryPill
+  Sparkline
 } from './MonitorView'
+import {
+  AgentHubView,
+  fetchAgents,
+  ingestToAgentInbox,
+  type Agent
+} from './AgentWorkspace'
+
+export { AgentHubView, ingestToAgentInbox }
 
 export type DocComment = {
   id: string
@@ -44,7 +46,7 @@ export type AgentMember = {
 
 export const DEFAULT_AGENTS: AgentMember[] = [
   {
-    id: 'deepseek-harness',
+    id: 'deepseek',
     name: 'DeepSeek Harness',
     handle: '@deepseek',
     adapter: 'Direct API Harness',
@@ -57,8 +59,8 @@ export const DEFAULT_AGENTS: AgentMember[] = [
     name: 'Claude Code',
     handle: '@claude-code',
     adapter: 'CLI Stream JSON',
-    command: 'claude --output-format stream-json',
-    specialty: '代码重构、长文档结构化批注与 A2A 协同',
+    command: 'claude -p --output-format text',
+    specialty: '代码重构、长文档结构化批注与方案设计',
     status: 'ready'
   },
   {
@@ -66,8 +68,8 @@ export const DEFAULT_AGENTS: AgentMember[] = [
     name: 'Codex CLI',
     handle: '@codex',
     adapter: 'ACP / Stdio Wrapper',
-    command: 'codex --full-auto',
-    specialty: '自动化脚本検証、单元测试与补丁生成',
+    command: 'codex exec --sandbox read-only',
+    specialty: '自动化脚本验证、单元测试与补丁生成',
     status: 'ready'
   },
   {
@@ -75,30 +77,20 @@ export const DEFAULT_AGENTS: AgentMember[] = [
     name: 'Hermes Agent',
     handle: '@hermes',
     adapter: 'A2A Message Bus',
-    command: 'hermes-agent serve --stdio',
+    command: 'hermes-agent --query',
     specialty: '多跳任务路由、跨知识库检索与汇总',
     status: 'ready'
   },
   {
-    id: 'doubao-cli',
+    id: 'doubao',
     name: '豆包 Doubao CLI',
     handle: '@doubao',
     adapter: 'Volcengine CLI Adapter',
-    command: 'doubao chat --stream',
+    command: 'doubao -p --permission-mode ask_always',
     specialty: '中文写作润色、飞书文档风格校对与摘要',
     status: 'ready'
   }
 ]
-
-export type ChatMessage = {
-  id: string
-  sender: string
-  handle?: string
-  isUser?: boolean
-  content: string
-  time: string
-  handoffTo?: string
-}
 
 export function CompanionDrawer({
   activeTab,
@@ -129,6 +121,14 @@ export function CompanionDrawer({
   const [quoteInput, setQuoteInput] = useState('')
   const [commentText, setCommentText] = useState('')
   const [agentPrompt, setAgentPrompt] = useState('')
+  const [liveAgents, setLiveAgents] = useState<Agent[] | null>(null)
+  const [routedNotice, setRoutedNotice] = useState('')
+
+  useEffect(() => {
+    if (activeTab === 'agent') {
+      void fetchAgents().then(setLiveAgents).catch(() => {})
+    }
+  }, [activeTab])
 
   const docComments = comments.filter(c => c.docId === docId)
   const effectiveQuote = selectedText.trim() || quoteInput.trim()
@@ -158,6 +158,19 @@ export function CompanionDrawer({
       roleTag: 'Agent 笔记批注',
       content: `已结合知识库审阅「${targetQuote.slice(0, 24)}」：结构清晰，建议补充边界异常处理说明。`
     })
+  }
+
+  const sendCommentToInbox = async (c: DocComment) => {
+    try {
+      await ingestToAgentInbox({
+        source: 'doc_comment',
+        title: `${docTitle || '未命名文档'} · ${c.roleTag || '评论'}`,
+        body: c.quote ? `引用：「${c.quote}」\n评论：${c.content}` : c.content,
+        ref: docTitle || docId
+      })
+      setRoutedNotice('已投递到 Agent 收件箱')
+      setTimeout(() => setRoutedNotice(''), 2500)
+    } catch {}
   }
 
   return (
@@ -204,6 +217,12 @@ export function CompanionDrawer({
           <X size={15} />
         </button>
       </div>
+
+      {routedNotice && (
+        <div style={{ padding: '6px 12px', fontSize: 11, color: '#16a34a', background: 'rgba(22, 163, 74, 0.1)' }}>
+          {routedNotice}
+        </div>
+      )}
 
       {activeTab === 'comments' && (
         <>
@@ -258,6 +277,15 @@ export function CompanionDrawer({
                     </div>
                   )}
                   <div>{c.content}</div>
+                  <button
+                    type="button"
+                    className="monitor-btn"
+                    style={{ height: 24, fontSize: 11, marginTop: 4 }}
+                    onClick={() => void sendCommentToInbox(c)}
+                  >
+                    <Inbox size={11} />
+                    <span>投递到 Agent 收件箱</span>
+                  </button>
                 </div>
               ))
             )}
@@ -301,16 +329,36 @@ export function CompanionDrawer({
           <div style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.6 }}>
             当前知识库上下文：<strong>{docTitle || '未命名文档'}</strong>
           </div>
-          {DEFAULT_AGENTS.map(ag => (
+          {(liveAgents
+            ? liveAgents.map(a => ({
+                id: a.id,
+                name: a.name,
+                handle: '@' + a.handle,
+                specialty: a.specialty,
+                statusText: !a.enabled ? '已停用' : a.status === 'working' ? '● 执行中' : '● 就绪',
+                memoryCount: a.memory.length
+              }))
+            : DEFAULT_AGENTS.map(a => ({
+                id: a.id,
+                name: a.name,
+                handle: a.handle,
+                specialty: a.specialty,
+                statusText: '● 就绪',
+                memoryCount: 0
+              }))
+          ).map(ag => (
             <div key={ag.id} className="comment-card">
               <div className="comment-meta">
                 <span className="comment-author">
                   {ag.name}
                   <span className="comment-author-tag">{ag.handle}</span>
                 </span>
-                <span style={{ color: '#3b7a43' }}>● 就绪</span>
+                <span style={{ color: '#3b7a43' }}>{ag.statusText}</span>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)' }}>{ag.specialty}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                {ag.specialty}
+                {ag.memoryCount > 0 ? ` · 记忆 ${ag.memoryCount} 条` : ''}
+              </div>
               <button
                 type="button"
                 className="monitor-btn"
@@ -320,7 +368,7 @@ export function CompanionDrawer({
                 }
               >
                 <ArrowUpRight size={12} />
-                <span>在多 Agent 群聊中召唤</span>
+                <span>在 Agent 工作区召唤</span>
               </button>
             </div>
           ))}
@@ -343,7 +391,7 @@ export function CompanionDrawer({
               className="monitor-btn primary"
               onClick={() => onOpenAgentHub(agentPrompt || `@deepseek 审阅《${docTitle || '未命名文档'}》`)}
             >
-              群聊
+              工作区
             </button>
           </div>
         </div>
@@ -382,218 +430,5 @@ export function CompanionDrawer({
         </div>
       )}
     </aside>
-  )
-}
-
-export function AgentHubView({
-  sidebar,
-  onToggleSidebar,
-  board,
-  onOpenMonitor,
-  activeDocTitle,
-  initialPrompt,
-  onClearInitialPrompt
-}: {
-  sidebar: boolean
-  onToggleSidebar: () => void
-  board: MonitorBoard | null
-  onOpenMonitor: (group?: string) => void
-  activeDocTitle: string
-  initialPrompt: string
-  onClearInitialPrompt: () => void
-}) {
-  const [mode, setMode] = useState<'relay' | 'broadcast' | 'supervisor'>('relay')
-  const [input, setInput] = useState(initialPrompt || '')
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'm1',
-      sender: 'Hermes Agent',
-      handle: '@hermes',
-      content:
-        '多 Agent 聚合消息总线 (A2A Room Bus) 已就绪。已挂载本机 CLI 适配器：DeepSeek Harness、Codex、Claude Code、Hermes、豆包 Doubao CLI。支持 @点名接力、圆桌并发对比与主控委派。',
-      time: '刚刚',
-      handoffTo: '@deepseek'
-    },
-    {
-      id: 'm2',
-      sender: 'DeepSeek Harness',
-      handle: '@deepseek',
-      content:
-        '已同步「数据监控」画板实时状态与「写作空间」知识库上下文。你可以在下方输入指令，或从监控卡片点击机器人图标直接发起联动诊断。',
-      time: '刚刚'
-    }
-  ])
-
-  React.useEffect(() => {
-    if (initialPrompt) {
-      setInput(initialPrompt)
-      onClearInitialPrompt()
-    }
-  }, [initialPrompt, onClearInitialPrompt])
-
-  const sendGroupMessage = (e: React.FormEvent) => {
-    e.preventDefault()
-    const text = input.trim()
-    if (!text) return
-    const userMsg: ChatMessage = {
-      id: 'u-' + Date.now(),
-      sender: '我',
-      isUser: true,
-      content: text,
-      time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-    }
-    const replies: ChatMessage[] = []
-    if (mode === 'broadcast') {
-      replies.push(
-        {
-          id: 'r1-' + Date.now(),
-          sender: 'DeepSeek Harness',
-          handle: '@deepseek',
-          content: `[圆桌并发 · 深度推理] 针对「${text}」：当前主机温度与功耗处于安全区间，建议采用适配器接口分层接入并启用 max_hops=5 防止 A2A 循环。`,
-          time: '刚刚'
-        },
-        {
-          id: 'r2-' + Date.now(),
-          sender: 'Claude Code',
-          handle: '@claude-code',
-          content: `[圆桌并发 · 代码与文档审阅] 已检索关联知识库《${activeDocTitle || '本地工作区'}》，可直接通过 --output-format stream-json 流式回传修改补丁。`,
-          time: '刚刚'
-        },
-        {
-          id: 'r3-' + Date.now(),
-          sender: '豆包 Doubao CLI',
-          handle: '@doubao',
-          content: `[圆桌并发 · 中文总结] 已将要点整理为飞书云文档风格摘要，可随时写回写作空间评论区。`,
-          time: '刚刚'
-        }
-      )
-    } else {
-      replies.push({
-        id: 'r1-' + Date.now(),
-        sender: 'DeepSeek Harness',
-        handle: '@deepseek',
-        content: `已收到指令：「${text}」。正在分析上下文并通过 A2A 协议交接给 @claude-code 与 @doubao 协同处理。`,
-        time: '刚刚',
-        handoffTo: '@claude-code'
-      })
-    }
-    setMessages(prev => [...prev, userMsg, ...replies])
-    setInput('')
-  }
-
-  return (
-    <div className="agent-hub-page" data-testid="agent-hub-view">
-      <header className="monitor-header">
-        <div className="monitor-header-left">
-          <button
-            type="button"
-            className="widget-icon-btn"
-            aria-label="切换侧栏"
-            onClick={onToggleSidebar}
-          >
-            {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-          </button>
-          <h1>多 Agent 聚合平台</h1>
-          <span className="monitor-live-badge">
-            <i />
-            <span>A2A 消息总线 · 5 个 Agent 已挂载</span>
-          </span>
-        </div>
-        <div className="monitor-header-actions">
-          <LiveTelemetryPill board={board} onOpenMonitor={onOpenMonitor} />
-          <div className="monitor-view-segmented" role="group" aria-label="群聊编排模式">
-            <button
-              type="button"
-              className={mode === 'relay' ? 'active' : ''}
-              onClick={() => setMode('relay')}
-            >
-              @点名接力
-            </button>
-            <button
-              type="button"
-              className={mode === 'broadcast' ? 'active' : ''}
-              onClick={() => setMode('broadcast')}
-            >
-              圆桌并发
-            </button>
-            <button
-              type="button"
-              className={mode === 'supervisor' ? 'active' : ''}
-              onClick={() => setMode('supervisor')}
-            >
-              主控委派
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="agent-hub-body">
-        <aside className="agent-roster-pane">
-          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)' }}>
-            已接入 CLI / Harness 节点
-          </div>
-          {DEFAULT_AGENTS.map(ag => (
-            <button
-              key={ag.id}
-              type="button"
-              className="agent-roster-card"
-              onClick={() => setInput(prev => `${ag.handle} ${prev}`.trim() + ' ')}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-                <strong style={{ fontSize: 13 }}>{ag.name}</strong>
-                <span className="comment-author-tag">{ag.handle}</span>
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--muted)' }}>{ag.specialty}</div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 10,
-                  color: 'var(--muted)',
-                  marginTop: 2
-                }}
-              >
-                <Terminal size={11} />
-                <code>{ag.command}</code>
-              </div>
-            </button>
-          ))}
-        </aside>
-
-        <section className="agent-chat-pane">
-          <div className="agent-messages-scroll">
-            {messages.map(m => (
-              <div key={m.id} className={`agent-msg-bubble ${m.isUser ? 'user' : ''}`}>
-                <div className="comment-meta" style={{ marginBottom: 6 }}>
-                  <span className="comment-author">
-                    {m.sender}
-                    {m.handle && <span className="comment-author-tag">{m.handle}</span>}
-                    {m.handoffTo && (
-                      <span className="comment-author-tag">A2A 交接 ➔ {m.handoffTo}</span>
-                    )}
-                  </span>
-                  <span>{m.time}</span>
-                </div>
-                <div>{m.content}</div>
-              </div>
-            ))}
-          </div>
-
-          <form className="agent-composer-bar" onSubmit={sendGroupMessage}>
-            <input
-              aria-label="多 Agent 群聊输入框"
-              placeholder="输入群聊指令，支持 @deepseek @claude-code @codex @hermes @doubao 点名接力…"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-            />
-            <button type="submit" className="monitor-btn primary">
-              <Send size={14} />
-              <span>发送群聊</span>
-            </button>
-          </form>
-        </section>
-      </div>
-    </div>
   )
 }

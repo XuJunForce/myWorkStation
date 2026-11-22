@@ -4,7 +4,7 @@ import { ChevronRight, FileText, Folder, MoreHorizontal } from 'lucide-react'
 import { Fade, Spring } from './homeMotion'
 import { InlineFolderName } from './InlineFolderName'
 import './sidebarTree.css'
-export type TreeItem={id:string;kind:'note'|'folder';parent:string;title:string;deleted:boolean;order?:number}
+export type TreeItem={id:string;kind:'note'|'folder';parent:string;title:string;icon?:string;deleted:boolean;order?:number}
 type Props={reveal?:{id:string;token:number}|null;items:TreeItem[];active:string;folder:string;renaming:string|null;onOpen:(item:TreeItem)=>void;onMore:(e:MouseEvent<HTMLButtonElement>,id:string)=>void;onMove:(id:string,parent:string,before:string)=>Promise<void>;onRename:(id:string,title:string)=>Promise<void>;onRenameCancel:()=>void;onError:(message:string)=>void}
 const PITCH=31,INDENT=18,DWELL=450
 const title=(item:TreeItem)=>item.title.trim()||(item.kind==='folder'?'未命名文件夹':'未命名文档')
@@ -13,16 +13,17 @@ type Painted=Row&{x:number;at:number;width:number;alpha:number;glow:number}
 type Fold={h:number;goal:number;from:number;t:number;dur:number;closed:boolean}
 type Drag={id:string;start:number[];at:number[];offset:number[];started:boolean;excluded:Set<string>;index:number;depth:number;initialDepth:number;parent:string;originalDepth:number;originalIndex:number;hover:string;since:number;ghost:Spring;lift:Fade}
 type Decor={rect:number[];alpha:number}
-type Frame={rows:Painted[];height:number;slot:Decor|null;zone:Decor|null;ghost:{item:TreeItem;rect:number[];lift:number}|null}
+type StickyHeader={item:TreeItem;depth:number;top:number;width:number}
+type Frame={rows:Painted[];height:number;slot:Decor|null;zone:Decor|null;ghost:{item:TreeItem;rect:number[];lift:number}|null;sticky:StickyHeader[]}
 function storedClosed(){try{return new Set<string>(JSON.parse(localStorage.getItem('mws-tree-collapsed')||'[]'))}catch{return new Set<string>()}}
 export function SidebarTree(p:Props){
  const ref=useRef<HTMLDivElement>(null),props=useRef(p);props.current=p
  const revealPending=useRef(''),lastRevealed=useRef(0)
  const closed=useRef(storedClosed()),folds=useRef(new Map<string,Fold>()),springs=useRef(new Map<string,Spring>()),glows=useRef(new Map<string,Fade>())
  const drag=useRef<Drag|null>(null),optimistic=useRef<TreeItem[]|null>(null),baseRows=useRef<Row[]>([]),ignoreClick=useRef(false),frameId=useRef(0),last=useRef(0),alive=useRef(true),settling=useRef(false)
- const previousPaint=useRef<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null}),closing=useRef<{rows:Painted[];after:string;top:number;h:number;from:number;t:number;dur:number}|null>(null)
+ const previousPaint=useRef<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null,sticky:[]}),closing=useRef<{rows:Painted[];after:string;top:number;h:number;from:number;t:number;dur:number}|null>(null)
  const zone=useRef<{s:Spring;a:Fade}|null>(null),slot=useRef<{s:Spring;a:Fade}|null>(null)
- const [paint,setPaint]=useState<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null})
+ const [paint,setPaint]=useState<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null,sticky:[]})
  const saveClosed=()=>localStorage.setItem('mws-tree-collapsed',JSON.stringify([...closed.current]))
  const compute=(dt:number)=>{
   const element=ref.current;if(!element)return false
@@ -31,18 +32,50 @@ export function SidebarTree(p:Props){
   for(const group of byParent.values())group.sort((a,b)=>(a.order??0)-(b.order??0)||a.id.localeCompare(b.id))
   const width=element.clientWidth,d=drag.current?.started?drag.current:null,reduced=matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='low'&&!d
   let moving=false
+  const folderSpans:{item:TreeItem;depth:number;y:number;end:number}[]=[]
   const layout=(parent:string,depth:number,start:number,seen:Set<string>):{rows:Row[];height:number}=>{
    if(depth>64||seen.has(parent))return {rows:[],height:0}
    const visited=new Set(seen);visited.add(parent);let y=start;const rows:Row[]=[]
-   for(const item of byParent.get(parent)||[]){if(d?.excluded.has(item.id))continue;rows.push({item,depth,y,lo:-Infinity,hi:Infinity});y+=PITCH
+   for(const item of byParent.get(parent)||[]){if(d?.excluded.has(item.id))continue;const rowY=y;rows.push({item,depth,y:rowY,lo:-Infinity,hi:Infinity});y+=PITCH
     if(item.kind==='folder'){
      const children=layout(item.id,depth+1,y,visited),isClosed=closed.current.has(item.id),goal=isClosed?0:children.height
+     const viewH=element.clientHeight||460,viewCap=Math.max(PITCH*5,viewH-y+element.scrollTop)
      let f=folds.current.get(item.id);if(!f){f={h:goal,goal,from:goal,t:1,dur:0,closed:isClosed};folds.current.set(item.id,f)}
-     if(f.closed!==isClosed){f.closed=isClosed;f.from=f.h;f.goal=goal;f.t=0;const span=Math.min(Math.abs(goal-f.h),element.clientHeight);f.dur=Math.max(.15,Math.min(.25,.13+.012*span/PITCH))*(goal<f.h?.8:1)}else if(f.goal!==goal){f.goal=goal;if(f.t>=f.dur){f.h=goal;f.from=goal}}
-     if(reduced||f.dur===0)f.h=goal
-     else if(f.t<f.dur){f.t=Math.min(f.dur,f.t+dt);const t=f.t/f.dur;f.h=f.from+(f.goal-f.from)*(1-(1-t)**3);moving=true;if(t===1)f.h=f.goal}
-     if(f.h>.01)for(const r of children.rows)rows.push({...r,lo:Math.max(r.lo,y),hi:Math.min(r.hi,y+f.h)})
+     if(f.closed!==isClosed){
+      f.closed=isClosed
+      if(isClosed){
+       if(element.scrollTop>y)element.scrollTop=Math.max(0,y-PITCH)
+       const visibleH=Math.max(PITCH,Math.min(f.h,element.scrollTop+viewH-y))
+       f.from=Math.min(f.h,visibleH)
+       f.h=f.from
+      }else{
+       f.from=f.h
+      }
+      f.goal=goal;f.t=0
+      const targetSpan=isClosed?f.from:Math.min(goal,f.from+viewCap)-f.from
+      const span=Math.min(Math.abs(targetSpan),viewCap)
+      f.dur=Math.max(.2,Math.min(.32,.16+.012*span/PITCH))
+     }else if(f.goal!==goal){f.goal=goal;if(f.t>=f.dur){f.h=goal;f.from=goal}}
+     if(reduced||f.dur===0){f.h=goal;f.t=f.dur}
+     else if(f.t<f.dur){
+      f.t=Math.max(0,Math.min(f.dur,f.t+dt))
+      const t=f.t/f.dur
+      const ease=.38*(t*t*(3-2*t))+.62*(1-(1-t)**2.6)
+      const animGoal=f.closed?0:Math.min(f.goal,f.from+viewCap)
+      f.h=t===1?f.goal:f.from+(animGoal-f.from)*ease
+      if(t<1)moving=true
+     }
+     if(f.h>.01){
+      const clipping=f.h<children.height-.5
+      const animSpan=f.closed?f.from:Math.min(f.goal,viewCap)
+      const slide=clipping&&animSpan>0?Math.max(-PITCH*1.6,(f.h-animSpan)*.18):0
+      for(const r of children.rows){
+       const ry=r.y+slide
+       rows.push(clipping?{...r,y:ry,lo:Math.max(r.lo,y),hi:Math.min(r.hi,y+f.h)}:{...r,y:ry})
+      }
+     }
      y+=f.h
+     if(!isClosed&&f.h>1){folderSpans.push({item,depth,y:rowY,end:rowY+PITCH+f.h})}
     }
    }
    return {rows,height:y-start}
@@ -53,6 +86,16 @@ export function SidebarTree(p:Props){
   const anchor=closing.current?.after?raw.findIndex(r=>r.item.id===closing.current!.after):-1
   const rows=raw.map((r,index)=>{const shift=anchor>=0&&index>=anchor?closing.current!.h:0;return {...r,y:r.y+shift,lo:r.lo+shift,hi:r.hi+shift}})
   layoutResult.height+=closing.current?.h||0;baseRows.current=rows
+  const shiftedSpans=folderSpans.map(s=>{const idx=raw.findIndex(r=>r.item.id===s.item.id);const shift=anchor>=0&&idx>=anchor?closing.current!.h:0;return {...s,y:s.y+shift,end:s.end+shift}})
+  const scrollTop=element.scrollTop,stickyHeaders:StickyHeader[]=[]
+  if(!d&&!props.current.renaming){
+   const candidates=shiftedSpans.filter(s=>s.y<scrollTop&&s.end>scrollTop&&!closed.current.has(s.item.id)).sort((a,b)=>a.depth-b.depth)
+   const selected=candidates.length>2?[candidates[0],candidates[candidates.length-1]]:candidates
+   selected.forEach((s,i)=>{
+    const baseTop=i*28,remaining=s.end-(scrollTop+(i+1)*28),pushY=remaining<0?remaining:0,top=baseTop+pushY
+    if(top+28>baseTop){stickyHeaders.push({item:s.item,depth:s.depth,top,width})}
+   })
+  }
   const bounds=element.getBoundingClientRect()
   if(d){
    const pointerY=d.at[1]-bounds.top+element.scrollTop,y=d.at[1]-d.offset[1]-bounds.top+element.scrollTop+15
@@ -71,14 +114,20 @@ export function SidebarTree(p:Props){
    }
    if(d.at[1]>=bounds.top&&d.at[1]<=bounds.bottom&&d.at[0]>=bounds.left&&d.at[0]<=bounds.right){const edge=24;if(d.at[1]<bounds.top+edge)element.scrollTop-=Math.min(9,(bounds.top+edge-d.at[1])*.4);else if(d.at[1]>bounds.bottom-edge)element.scrollTop+=Math.min(9,(d.at[1]-bounds.bottom+edge)*.4)}
   }
-  const painted:Painted[]=rows.map((r,index)=>{
+  const paintedAll:Painted[]=rows.map((r,index)=>{
    const offset=d&&index>=d.index?PITCH:0,target=[r.depth*INDENT,r.y+offset,Math.max(30,width-r.depth*INDENT)]
    let spring=springs.current.get(r.item.id);if(!spring){spring=new Spring(target);springs.current.set(r.item.id,spring)}spring.target=target
-   if(reduced){spring.p=[...target];spring.v=target.map(()=>0)}else moving=spring.step(dt)||moving
-   const [x,at,w]=spring.p,cutTop=Math.max(0,r.lo+offset-at),cutBottom=Math.max(0,at+28-r.hi-offset),reveal=Math.max(0,Math.min(1,(28-cutTop-cutBottom)/(PITCH*.7)))
    const g=glows.current.get(r.item.id);if(g)moving=g.step(dt)||moving
+   const useSpring=!reduced&&(!!d||!!closing.current||(g&&g.p>.01))
+   if(!useSpring){spring.p=[...target];spring.v=target.map(()=>0)}else{
+    if(Math.abs(spring.p[1]-target[1])>800)spring.p[1]=target[1]+Math.sign(spring.p[1]-target[1])*800
+    moving=spring.step(dt)||moving
+   }
+   const [x,at,w]=spring.p,cutTop=Math.max(0,r.lo-r.y),cutBottom=Math.max(0,r.y+28-r.hi),reveal=Math.max(0,Math.min(1,(28-cutTop-cutBottom)/(PITCH*.95)))
    return {...r,lo:cutTop,hi:cutBottom,x,at,width:w,alpha:reveal*reveal*(3-2*reveal),glow:g?.p||0}
   })
+  const vTop=element.scrollTop-320,vBottom=element.scrollTop+(element.clientHeight||600)+420
+  const painted=paintedAll.length>80&&!d?paintedAll.filter(r=>(r.at+PITCH>=vTop&&r.at<=vBottom)||r.depth===0||(byParent.get(r.item.parent)?.length||0)<=30||r.item.id===props.current.active||r.item.id===props.current.folder||r.item.id===props.current.renaming||r.item.id===revealPending.current):paintedAll
   const updateDecor=(ref:{current:{s:Spring;a:Fade}|null},target:number[]|null)=>{
    if(target){if(!ref.current){const a=new Fade(520,46);a.to=1;ref.current={s:new Spring(target),a}}ref.current.s.target=target;ref.current.a.to=1}else if(ref.current)ref.current.a.to=0
    if(!ref.current)return null
@@ -95,12 +144,12 @@ export function SidebarTree(p:Props){
   if(d){d.lift.to=1;d.lift.step(dt);d.ghost.target=[d.at[0]-d.offset[0]+3*d.lift.p,d.at[1]-d.offset[1]+d.lift.p,Math.max(70,width-d.depth*INDENT-6*d.lift.p)];d.ghost.step(dt);const item=all.find(x=>x.id===d.id);if(item)ghost={item,rect:[...d.ghost.p],lift:d.lift.p};moving=true}
   if(closing.current){const c=closing.current,anchorIndex=anchor>=0?anchor:rows.length,top=(anchor>=0?raw[anchor].y:layoutResult.height-c.h)+(d&&d.index<=anchorIndex?PITCH:0);for(const old of c.rows){const at=top+old.at-c.top,cutBottom=Math.max(0,at+28-top-c.h),visible=Math.max(0,Math.min(1,(28-cutBottom)/(PITCH*.7)));painted.push({...old,at,lo:0,hi:cutBottom,alpha:visible*visible*(3-2*visible)})}}
   const reveal=painted.find(r=>r.item.id===revealPending.current&&r.alpha>.95);if(reveal){if(reveal.at<element.scrollTop)element.scrollTop=reveal.at;else if(reveal.at+PITCH>element.scrollTop+element.clientHeight)element.scrollTop=reveal.at+PITCH-element.clientHeight;revealPending.current=''}
-  const nextFrame={rows:painted,height:layoutResult.height+(d?PITCH:0),zone:zonePaint,slot:slotPaint,ghost};previousPaint.current=nextFrame;setPaint(nextFrame)
+  const nextFrame={rows:painted,height:layoutResult.height+(d?PITCH:0),zone:zonePaint,slot:slotPaint,ghost,sticky:stickyHeaders};previousPaint.current=nextFrame;setPaint(nextFrame)
   return moving
  }
  const schedule=()=>{
-  if(frameId.current||!alive.current)return;last.current=performance.now()
-  const tick=(time:number)=>{const dt=Math.min(.032,(time-last.current)/1000)||1/120;last.current=time;const moving=compute(dt);frameId.current=moving?requestAnimationFrame(tick):0}
+  if(frameId.current||!alive.current)return;last.current=0
+  const tick=(time:number)=>{const dt=last.current?Math.max(1/240,Math.min(.024,(time-last.current)/1000)):1/120;last.current=time;const moving=compute(dt);frameId.current=moving?requestAnimationFrame(tick):0}
   frameId.current=requestAnimationFrame(tick)
  }
  const descendants=(id:string)=>{const all=props.current.items,set=new Set<string>();const visit=(key:string)=>{if(set.has(key))return;set.add(key);for(const x of all)if(!x.deleted&&x.parent===key)visit(x.id)};visit(id);return set}
@@ -148,11 +197,17 @@ export function SidebarTree(p:Props){
   return()=>{alive.current=false;cancelAnimationFrame(frameId.current);observer.disconnect();window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel)}
  },[])
  const toggle=(id:string)=>{closed.current.has(id)?closed.current.delete(id):closed.current.add(id);saveClosed();schedule()}
- return <div className="tree sidebar-tree" ref={ref} aria-label="文档树" onScroll={()=>{if(drag.current)schedule()}}><div className="sidebar-tree-canvas" style={{height:paint.height}}>
+ return <div className="tree sidebar-tree" ref={ref} aria-label="文档树" onScroll={()=>schedule()}>
+ {paint.sticky.length>0&&<div className="sidebar-tree-sticky-wrap">
+  {paint.sticky.map((s,idx)=><div className={`tree-entry sidebar-sticky-row ${s.item.id===p.active||s.item.id===p.folder?'selected':''}`} key={s.item.id} data-tree-id={s.item.id} style={{top:s.top,width:s.width,zIndex:15-idx,paddingLeft:s.depth*INDENT}} onClick={()=>{if(!ignoreClick.current)toggle(s.item.id)}} title={`点击收起「${title(s.item)}」`}>
+   <div className="sidebar-tree-icon">{s.item.icon?<span className="tree-custom-emoji" style={{fontSize:15,lineHeight:1}}>{s.item.icon}</span>:<Folder size={16}/>}<button className="tree-folder-toggle" aria-label={'收起 '+title(s.item)} aria-expanded="true" onClick={e=>{e.stopPropagation();toggle(s.item.id)}}><ChevronRight size={14} style={{transform:'rotate(90deg)'}}/></button></div><span className="tree-row tree-row-sticky-title"><span>{title(s.item)}</span></span><button className="tree-more" data-document-menu-trigger aria-label={'更多 '+title(s.item)} title="更多" onClick={e=>{e.stopPropagation();p.onMore(e,s.item.id)}}><MoreHorizontal size={16}/></button>
+  </div>)}
+ </div>}
+ <div className="sidebar-tree-canvas" style={{height:paint.height}}>
  {paint.zone&&<div className="sidebar-receiving" style={{left:paint.zone.rect[0],top:paint.zone.rect[1],width:paint.zone.rect[2],height:paint.zone.rect[3],opacity:paint.zone.alpha}}/>}
  {paint.slot&&<div className="sidebar-drop-slot" data-drop-parent={drag.current?.parent||''} data-drop-before={baseRows.current[drag.current?.index??0]?.item.id||''} style={{left:paint.slot.rect[0],top:paint.slot.rect[1],width:paint.slot.rect[2],height:28,opacity:paint.slot.alpha}}/>}
  {paint.rows.map(r=><div className={`tree-entry sidebar-drag-row ${r.item.id===p.active||r.item.id===p.folder?'selected':''}`} key={r.item.id} data-tree-id={r.item.id} data-tree-parent={r.item.parent} data-tree-depth={r.depth} data-drop-receiving={drag.current?.parent===r.item.id} style={{left:r.x,top:r.at,width:r.width,opacity:r.alpha,clipPath:r.lo||r.hi?`inset(${r.lo}px 0 ${r.hi}px 0)`:undefined,pointerEvents:r.alpha<.05?'none':undefined,background:r.glow>.01?`rgba(70,130,220,${r.glow*.14})`:undefined}} onPointerDown={e=>start(e,r.item)}>
- {p.renaming===r.item.id?<div className="tree-row tree-row-renaming"><Folder size={16}/><InlineFolderName title={r.item.title} onCommit={name=>p.onRename(r.item.id,name)} onCancel={p.onRenameCancel} onError={p.onError}/></div>:<><div className="sidebar-tree-icon">{r.item.kind==='folder'?<><Folder size={16}/><button className="tree-folder-toggle" aria-label={(closed.current.has(r.item.id)?'展开 ':'收起 ')+title(r.item)} aria-expanded={!closed.current.has(r.item.id)} onClick={e=>{e.stopPropagation();toggle(r.item.id)}}><ChevronRight size={14} style={{transform:closed.current.has(r.item.id)?'rotate(0deg)':'rotate(90deg)'}}/></button></>:<FileText size={15}/>}</div><button className="tree-row" onClick={()=>{if(!ignoreClick.current)p.onOpen(r.item)}}><span>{title(r.item)}</span></button><button className="tree-more" data-document-menu-trigger aria-label={'更多 '+title(r.item)} title="更多" onClick={e=>p.onMore(e,r.item.id)}><MoreHorizontal size={16}/></button></>}
+ {p.renaming===r.item.id?<div className="tree-row tree-row-renaming"><Folder size={16}/><InlineFolderName title={r.item.title} onCommit={name=>p.onRename(r.item.id,name)} onCancel={p.onRenameCancel} onError={p.onError}/></div>:<><div className="sidebar-tree-icon">{r.item.kind==='folder'?<><Folder size={16}/><button className="tree-folder-toggle" aria-label={(closed.current.has(r.item.id)?'展开 ':'收起 ')+title(r.item)} aria-expanded={!closed.current.has(r.item.id)} onClick={e=>{e.stopPropagation();toggle(r.item.id)}}><ChevronRight size={14} style={{transform:closed.current.has(r.item.id)?'rotate(0deg)':'rotate(90deg)'}}/></button></>:r.item.icon?<span className="tree-custom-emoji" style={{fontSize:15,lineHeight:1}}>{r.item.icon}</span>:<FileText size={15}/>}</div><button className="tree-row" onClick={()=>{if(!ignoreClick.current)p.onOpen(r.item)}}><span>{title(r.item)}</span></button><button className="tree-more" data-document-menu-trigger aria-label={'更多 '+title(r.item)} title="更多" onClick={e=>p.onMore(e,r.item.id)}><MoreHorizontal size={16}/></button></>}
  </div>)}
  </div>{!p.items.some(x=>!x.deleted)&&<p className="tree-empty">你的第一篇文档，<br/>从这里开始。</p>}
  {paint.ghost&&createPortal(<div className="sidebar-row-ghost" aria-hidden="true" style={{left:paint.ghost.rect[0],top:paint.ghost.rect[1],width:paint.ghost.rect[2],boxShadow:`0 ${4+6*paint.ghost.lift}px ${12+12*paint.ghost.lift}px rgb(0 0 0 / .16)`}}>{paint.ghost.item.kind==='folder'?<Folder size={16}/>:<FileText size={15}/>}<span>{title(paint.ghost.item)}</span></div>,document.body)}

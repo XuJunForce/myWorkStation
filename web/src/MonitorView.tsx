@@ -1,8 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   Cpu,
   HardDrive,
+  MemoryStick,
+  Gauge,
   Fan,
   Zap,
   Sparkles,
@@ -16,13 +19,23 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Bot,
-  KeyRound,
   AlertTriangle,
   CheckCircle2,
   FolderPlus,
-  X
+  X,
+  ChevronDown,
+  MoreHorizontal,
+  GripVertical,
+  Maximize2,
+  RotateCcw,
+  LineChart
 } from 'lucide-react'
 import './monitor.css'
+import { MonitorSourceEditor, newMonitorSource, serializeMonitorSource, type MonitorSource, type MonitorSourceDraft } from './MonitorSourceEditor'
+
+export const roundToTen = (v: number): number => Math.round(v / 10) * 10
+export const clampWidth = (v: number): number => Math.max(240, Math.min(1400, roundToTen(v)))
+export const clampHeight = (v: number): number => Math.max(160, Math.min(800, roundToTen(v)))
 
 export type MonitorGroup = {
   id: string
@@ -42,6 +55,9 @@ export type MonitorWidget = {
   max: number
   warnAbove?: number
   warnBelow?: number
+  source?: MonitorSource
+  lastError?: string
+  lastAttempt?: string
   manualValue?: number
   subtitle: string
   status: 'normal' | 'warning' | 'critical' | string
@@ -66,6 +82,7 @@ export type MonitorBoard = {
 }
 
 export function formatMetricValue(w: MonitorWidget): string {
+  if (w.source && !w.updated) return '—'
   if (w.unit === 'RPM') return Math.round(w.value).toLocaleString()
   if (w.unit === '¥' || w.unit === '$') return w.value.toFixed(2)
   return Number.isInteger(w.value) ? w.value.toFixed(1) : w.value.toFixed(1)
@@ -80,6 +97,7 @@ export function Sparkline({
   status: string
   id: string
 }) {
+  if (!values || values.length === 0) return <div className="monitor-empty-trend">等待有效样本</div>
   const pts = values && values.length > 1 ? values : [values?.[0] || 0, values?.[0] || 0]
   const min = Math.min(...pts)
   const max = Math.max(...pts)
@@ -117,76 +135,6 @@ export function Sparkline({
   )
 }
 
-export function LiveTelemetryPill({
-  board,
-  onOpenMonitor
-}: {
-  board: MonitorBoard | null
-  onOpenMonitor: (groupId?: string) => void
-}) {
-  if (!board) return null
-  const macTemp = board.widgets.find(w => w.id === 'mac-mini-temp' || w.kind === 'mac_temp')
-  const extTemp = board.widgets.find(w => w.id === 'ext-disk-temp' || w.kind === 'ext_disk_temp')
-  const power = board.widgets.find(w => w.id === 'mac-mini-power' || w.kind === 'mac_power')
-  const ds = board.widgets.find(w => w.id === 'deepseek-balance' || w.kind === 'deepseek_balance')
-
-  return (
-    <button
-      type="button"
-      className="live-telemetry-pill"
-      title="点击打开数据监控画板"
-      aria-label="实时监控状态胶囊"
-      onClick={() => onOpenMonitor('all')}
-    >
-      {macTemp && (
-        <span
-          className={`telemetry-chip ${
-            macTemp.status === 'critical' ? 'crit' : macTemp.status === 'warning' ? 'warn' : ''
-          }`}
-        >
-          <i />
-          <span>{macTemp.name.replace('Mac mini ', '')} { macTemp.value.toFixed(1) }°C</span>
-        </span>
-      )}
-      {extTemp && (
-        <>
-          <span className="telemetry-divider" />
-          <span
-            className={`telemetry-chip ${
-              extTemp.status === 'critical' ? 'crit' : extTemp.status === 'warning' ? 'warn' : ''
-            }`}
-          >
-            <span>外接盘 {extTemp.value.toFixed(0)}°C</span>
-          </span>
-        </>
-      )}
-      {power && (
-        <>
-          <span className="telemetry-divider" />
-          <span className="telemetry-chip">
-            <span>{power.value.toFixed(1)}W</span>
-          </span>
-        </>
-      )}
-      {ds && (
-        <>
-          <span className="telemetry-divider" />
-          <span
-            className={`telemetry-chip ${
-              ds.status === 'critical' ? 'crit' : ds.status === 'warning' ? 'warn' : ''
-            }`}
-          >
-            <span>
-              {ds.unit}
-              {ds.value.toFixed(2)}
-            </span>
-          </span>
-        </>
-      )}
-    </button>
-  )
-}
-
 function widgetIcon(kind: string) {
   switch (kind) {
     case 'mac_temp':
@@ -198,6 +146,12 @@ function widgetIcon(kind: string) {
     case 'ext_disk_temp':
     case 'int_disk_temp':
       return <HardDrive size={14} />
+    case 'disk_usage':
+      return <HardDrive size={14} />
+    case 'cpu_usage':
+      return <Gauge size={14} />
+    case 'mem_usage':
+      return <MemoryStick size={14} />
     case 'deepseek_balance':
     case 'custom_ai_balance':
       return <Sparkles size={14} />
@@ -210,6 +164,8 @@ type MonitorViewProps = {
   board: MonitorBoard | null
   sidebar: boolean
   activeGroup: string
+  selectedWidgetId?: string | null
+  onSelectWidgetDetail?: (id: string | null) => void
   onSelectGroup: (group: string) => void
   onToggleSidebar: () => void
   onRefresh: () => Promise<void>
@@ -219,14 +175,16 @@ type MonitorViewProps = {
   onCreateGroup: (name: string) => Promise<void>
   onRenameGroup: (id: string, name: string) => Promise<void>
   onDeleteGroup: (id: string) => Promise<void>
-  onSaveSettings: (payload: { deepseekApiKey?: string; refreshSeconds?: number }) => Promise<void>
   onAskAgentWithMetric: (widget: MonitorWidget) => void
+  onOpenExplorer?: (widgetIds?: string[]) => void
 }
 
 export function MonitorView({
   board,
   sidebar,
   activeGroup,
+  selectedWidgetId,
+  onSelectWidgetDetail,
   onSelectGroup,
   onToggleSidebar,
   onRefresh,
@@ -236,8 +194,8 @@ export function MonitorView({
   onCreateGroup,
   onRenameGroup,
   onDeleteGroup,
-  onSaveSettings,
-  onAskAgentWithMetric
+  onAskAgentWithMetric,
+  onOpenExplorer
 }: MonitorViewProps) {
   const [displayMode, setDisplayMode] = useState<'canvas' | 'table'>('canvas')
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -248,9 +206,58 @@ export function MonitorView({
   const [newGroupName, setNewGroupName] = useState('')
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [groupRenameDraft, setGroupRenameDraft] = useState('')
-  const [settingsModal, setSettingsModal] = useState(false)
+  const [tabMenuState, setTabMenuState] = useState<{ id: string; top: number; left: number } | null>(null)
+  const [tabDragOverGroupId, setTabDragOverGroupId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('.monitor-group-menu-popover') &&
+          !(e.target as Element).closest('.monitor-tab-more-btn')) {
+        setTabMenuState(null)
+      }
+    }
+    const handleDismiss = () => setTabMenuState(null)
+    document.addEventListener('pointerdown', handleOutsideClick)
+    window.addEventListener('resize', handleDismiss)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick)
+      window.removeEventListener('resize', handleDismiss)
+    }
+  }, [])
+
+  const openTabMenu = (id: string, trigger: HTMLElement) => {
+    if (tabMenuState?.id === id) {
+      setTabMenuState(null)
+      return
+    }
+    const rect = trigger.getBoundingClientRect()
+    const menuWidth = 140
+    let left = rect.right - menuWidth
+    if (left < 8) left = Math.max(8, rect.left)
+    if (left + menuWidth > window.innerWidth - 8) {
+      left = window.innerWidth - menuWidth - 8
+    }
+    let top = rect.bottom + 4
+    if (top + 80 > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - 80)
+    }
+    setTabMenuState({ id, top, left })
+  }
+
+  const commitCreateGroup = async () => {
+    const name = newGroupName.trim()
+    setAddingGroup(false)
+    setNewGroupName('')
+    if (name) {
+      try {
+        await onCreateGroup(name)
+      } catch (err) {
+        setErrorMsg((err as Error).message)
+      }
+    }
+  }
 
   // Add widget form states
   const [newName, setNewName] = useState('')
@@ -267,16 +274,97 @@ export function MonitorView({
   const [editName, setEditName] = useState('')
   const [editGroup, setEditGroup] = useState('')
   const [editUnit, setEditUnit] = useState('')
+  const [editSource, setEditSource] = useState<MonitorSourceDraft>(newMonitorSource())
+  const [newSource, setNewSource] = useState<MonitorSourceDraft>(newMonitorSource())
   const [editManual, setEditManual] = useState('')
   const [editWarnAbove, setEditWarnAbove] = useState('')
   const [editWarnBelow, setEditWarnBelow] = useState('')
   const [editSubtitle, setEditSubtitle] = useState('')
+  const [editWidth, setEditWidth] = useState('')
+  const [editHeight, setEditHeight] = useState('')
+  const [newWidth, setNewWidth] = useState('')
+  const [newHeight, setNewHeight] = useState('')
 
-  // Settings modal states
-  const [apiKeyInput, setApiKeyInput] = useState('')
-  const [refreshSecInput, setRefreshSecInput] = useState(
-    String(board?.settings.refreshSeconds || 10)
-  )
+  // Card drag reordering states
+  const gridRef = useRef<HTMLDivElement | null>(null)
+  const [orderedIds, setOrderedIds] = useState<string[]>([])
+  const orderedIdsRef = useRef<string[]>([])
+  orderedIdsRef.current = orderedIds
+
+  const [draggingCard, setDraggingCard] = useState<{
+    widget: MonitorWidget
+    currentX: number
+    currentY: number
+    cardWidth: number
+    cardHeight: number
+  } | null>(null)
+
+  // Card resizing states (quantized to 10px multiples)
+  const [localSizes, setLocalSizes] = useState<Record<string, { width?: number; height?: number }>>({})
+  const [resizingId, setResizingId] = useState<string | null>(null)
+  const [resizingDims, setResizingDims] = useState<{ width: number; height: number } | null>(null)
+
+  // Popover sizing states
+  const [sizePopoverId, setSizePopoverId] = useState<string | null>(null)
+  const [popoverWidth, setPopoverWidth] = useState<number>(380)
+  const [popoverHeight, setPopoverHeight] = useState<number>(220)
+  const wasDraggingRef = useRef(false)
+
+  // Open standalone metric explorer directly
+  const setSelectedDetailWidgetId = (id: string | null) => {
+    if (id && onOpenExplorer) {
+      onOpenExplorer([id])
+      return
+    }
+    onSelectWidgetDetail?.(id)
+  }
+
+  useEffect(() => {
+    if (board?.widgets) {
+      const serverIds = board.widgets.map(w => w.id)
+      setOrderedIds(prev => {
+        if (prev.length === 0) return serverIds
+        const prevSet = new Set(prev)
+        const hasSame = serverIds.length === prev.length && serverIds.every(id => prevSet.has(id))
+        return hasSame ? prev : serverIds
+      })
+
+      // 响应深链接
+      try {
+        const hash = window.location.hash
+        const match = hash.match(/metric=([^&]+)/)
+        if (match && match[1]) {
+          const target = board.widgets.find(w => w.id === match[1])
+          if (target) {
+            setSelectedDetailWidgetId(target.id)
+          }
+        }
+      } catch {}
+    }
+  }, [board?.widgets])
+
+  const shownWidgets = useMemo(() => {
+    if (!board) return []
+    const filtered = board.widgets.filter(w =>
+      activeGroup === 'all' ? true : w.group === activeGroup
+    )
+    if (orderedIds.length === 0) return filtered
+
+    const widgetMap = new Map(filtered.map(w => [w.id, w]))
+    const result: MonitorWidget[] = []
+
+    for (const id of orderedIds) {
+      const w = widgetMap.get(id)
+      if (w) {
+        result.push(w)
+        widgetMap.delete(id)
+      }
+    }
+    for (const w of widgetMap.values()) {
+      result.push(w)
+    }
+    return result
+  }, [board?.widgets, activeGroup, orderedIds])
 
   if (!board) {
     return (
@@ -288,16 +376,335 @@ export function MonitorView({
 
   const groups = board.groups
   const groupNameMap = Object.fromEntries(groups.map(g => [g.id, g.name]))
-  const shownWidgets = board.widgets.filter(w =>
-    activeGroup === 'all' ? true : w.group === activeGroup
-  )
 
-  const hostWidgets = board.widgets.filter(w => w.group === 'host')
-  const aiWidgets = board.widgets.filter(w => w.group === 'ai')
-  const alertCount = board.widgets.filter(w => w.status !== 'normal').length
-  const macTempWidget = board.widgets.find(w => w.kind === 'mac_temp')
-  const extDiskWidget = board.widgets.find(w => w.kind === 'ext_disk_temp')
-  const deepseekWidget = board.widgets.find(w => w.kind === 'deepseek_balance')
+  const startCardDrag = (e: React.MouseEvent, widget: MonitorWidget) => {
+    if (e.button !== 0) return
+    const target = e.target as HTMLElement | null
+    if (
+      target &&
+      target.closest(
+        'button, input, textarea, select, a, .widget-resize-handle, .widget-size-popover'
+      )
+    ) {
+      return
+    }
+
+    const cardEl = e.currentTarget as HTMLElement
+    const rect = cardEl.getBoundingClientRect()
+    const startX = e.clientX
+    const startY = e.clientY
+    let hasMoved = false
+
+    const gridEl = gridRef.current
+    const cardElements = gridEl
+      ? Array.from(gridEl.querySelectorAll<HTMLElement>('.monitor-widget-card[data-widget-id]'))
+      : []
+    const initialSlots = cardElements.map(el => {
+      const r = el.getBoundingClientRect()
+      return {
+        id: el.getAttribute('data-widget-id') || '',
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2
+      }
+    })
+    const initialOrder = [...orderedIdsRef.current]
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const dx = moveEvent.clientX - startX
+      const dy = moveEvent.clientY - startY
+      if (!hasMoved && Math.hypot(dx, dy) > 4) {
+        hasMoved = true
+        wasDraggingRef.current = true
+        setDraggingCard({
+          widget,
+          currentX: moveEvent.clientX,
+          currentY: moveEvent.clientY,
+          cardWidth: rect.width,
+          cardHeight: rect.height
+        })
+      }
+      if (!hasMoved) return
+
+      setDraggingCard(prev =>
+        prev
+          ? {
+              ...prev,
+              currentX: moveEvent.clientX,
+              currentY: moveEvent.clientY
+            }
+          : null
+      )
+
+      let targetIndex = -1
+      let minDistance = Infinity
+      for (let i = 0; i < initialSlots.length; i++) {
+        const dist = Math.hypot(
+          moveEvent.clientX - initialSlots[i].cx,
+          moveEvent.clientY - initialSlots[i].cy
+        )
+        if (dist < minDistance) {
+          minDistance = dist
+          targetIndex = i
+        }
+      }
+
+      if (targetIndex >= 0) {
+        const targetSlotId = initialSlots[targetIndex]?.id
+        if (
+          targetSlotId &&
+          initialOrder.includes(targetSlotId) &&
+          initialOrder.includes(widget.id)
+        ) {
+          const targetPos = initialOrder.indexOf(targetSlotId)
+          const next = initialOrder.filter(id => id !== widget.id)
+          next.splice(targetPos, 0, widget.id)
+          setOrderedIds(next)
+        }
+      }
+    }
+
+    const onMouseUp = async () => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+      if (hasMoved) {
+        setTimeout(() => {
+          wasDraggingRef.current = false
+        }, 120)
+        setDraggingCard(null)
+        const currentOrder = orderedIdsRef.current
+        if (currentOrder && currentOrder.length > 0) {
+          try {
+            await onUpdateWidget(widget.id, { reorderIds: currentOrder })
+          } catch (err) {
+            setErrorMsg((err as Error).message)
+          }
+        }
+      }
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+  }
+
+  const startCardResize = (
+    e: React.MouseEvent,
+    widget: MonitorWidget,
+    direction: 'e' | 's' | 'se'
+  ) => {
+    e.preventDefault()
+    e.stopPropagation()
+
+    const cardEl = document.querySelector<HTMLElement>(`[data-widget-id="${widget.id}"]`)
+    const rect = cardEl?.getBoundingClientRect()
+
+    const existingW =
+      localSizes[widget.id]?.width ??
+      (widget.meta?.width
+        ? parseInt(widget.meta.width, 10)
+        : widget.meta?.customW
+        ? parseInt(widget.meta.customW, 10)
+        : undefined)
+    const existingH =
+      localSizes[widget.id]?.height ??
+      (widget.meta?.height
+        ? parseInt(widget.meta.height, 10)
+        : widget.meta?.customH
+        ? parseInt(widget.meta.customH, 10)
+        : undefined)
+
+    const startW = clampWidth(existingW ?? (rect ? rect.width : 380))
+    const startH = clampHeight(existingH ?? (rect ? rect.height : 220))
+    const startX = e.clientX
+    const startY = e.clientY
+
+    setResizingId(widget.id)
+    setResizingDims({ width: startW, height: startH })
+
+    let latestW = startW
+    let latestH = startH
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      wasDraggingRef.current = true
+      const dx = moveEvent.clientX - startX
+      const dy = moveEvent.clientY - startY
+      let nextW = latestW
+      let nextH = latestH
+
+      if (direction === 'e' || direction === 'se') {
+        nextW = clampWidth(startW + dx)
+      }
+      if (direction === 's' || direction === 'se') {
+        nextH = clampHeight(startH + dy)
+      }
+
+      latestW = nextW
+      latestH = nextH
+
+      if (cardEl) {
+        if (direction === 'e' || direction === 'se') {
+          cardEl.style.width = `${nextW}px`
+          cardEl.style.flex = '0 0 auto'
+        }
+        if (direction === 's' || direction === 'se') {
+          cardEl.style.height = `${nextH}px`
+          cardEl.style.minHeight = `${nextH}px`
+        }
+      }
+
+      setResizingDims({ width: nextW, height: nextH })
+      setLocalSizes(prev => ({
+        ...prev,
+        [widget.id]: {
+          width: direction === 's' ? prev[widget.id]?.width ?? startW : nextW,
+          height: direction === 'e' ? prev[widget.id]?.height ?? startH : nextH
+        }
+      }))
+    }
+
+    const onMouseUp = async () => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+      setResizingId(null)
+      setResizingDims(null)
+      setTimeout(() => {
+        wasDraggingRef.current = false
+      }, 120)
+
+      if (cardEl) {
+        if (direction === 'e' || direction === 'se') {
+          cardEl.style.width = `${latestW}px`
+          cardEl.style.flex = '0 0 auto'
+        }
+        if (direction === 's' || direction === 'se') {
+          cardEl.style.height = `${latestH}px`
+          cardEl.style.minHeight = `${latestH}px`
+        }
+      }
+
+      const metaPatch: Record<string, string> = {}
+      if (direction === 'e' || direction === 'se') {
+        metaPatch.width = String(latestW)
+        metaPatch.customW = String(latestW)
+      }
+      if (direction === 's' || direction === 'se') {
+        metaPatch.height = String(latestH)
+        metaPatch.customH = String(latestH)
+      }
+
+      try {
+        await onUpdateWidget(widget.id, { meta: metaPatch })
+      } catch (err) {
+        setErrorMsg((err as Error).message)
+      }
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+  }
+
+  const openSizePopover = (w: MonitorWidget, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (sizePopoverId === w.id) {
+      setSizePopoverId(null)
+      return
+    }
+    const currentW =
+      localSizes[w.id]?.width ??
+      (w.meta?.width
+        ? parseInt(w.meta.width, 10)
+        : w.meta?.customW
+        ? parseInt(w.meta.customW, 10)
+        : undefined)
+    const currentH =
+      localSizes[w.id]?.height ??
+      (w.meta?.height
+        ? parseInt(w.meta.height, 10)
+        : w.meta?.customH
+        ? parseInt(w.meta.customH, 10)
+        : undefined)
+
+    const cardEl = document.querySelector<HTMLElement>(`[data-widget-id="${w.id}"]`)
+    const rect = cardEl?.getBoundingClientRect()
+    setPopoverWidth(clampWidth(currentW ?? (rect ? rect.width : 380)))
+    setPopoverHeight(clampHeight(currentH ?? (rect ? rect.height : 220)))
+    setSizePopoverId(w.id)
+  }
+
+  const applyPopoverSize = async (widgetId: string) => {
+    const w = clampWidth(popoverWidth)
+    const h = clampHeight(popoverHeight)
+    setLocalSizes(prev => ({
+      ...prev,
+      [widgetId]: { width: w, height: h }
+    }))
+    setSizePopoverId(null)
+    try {
+      await onUpdateWidget(widgetId, {
+        meta: {
+          width: String(w),
+          height: String(h),
+          customW: String(w),
+          customH: String(h)
+        }
+      })
+    } catch (err) {
+      setErrorMsg((err as Error).message)
+    }
+  }
+
+  const resetCardSize = async (widgetId: string) => {
+    setLocalSizes(prev => {
+      const next = { ...prev }
+      delete next[widgetId]
+      return next
+    })
+    setSizePopoverId(null)
+    try {
+      await onUpdateWidget(widgetId, {
+        meta: { width: '', height: '', customW: '', customH: '' }
+      })
+    } catch (err) {
+      setErrorMsg((err as Error).message)
+    }
+  }
+
+  const handleDeleteGroup = async (gid: string) => {
+    setTabMenuState(null)
+    if (groups.length <= 1) {
+      setErrorMsg('至少保留一个监控分组')
+      return
+    }
+    const current = groups.find(g => g.id === gid)
+    const count = board.widgets.filter(w => w.group === gid).length
+    const promptMsg = count > 0
+      ? `确定要删除分组“${current?.name || gid}”吗？分组内的 ${count} 个监控项将自动移至其他分组。`
+      : `确定要删除分组“${current?.name || gid}”吗？`
+    if (confirm(promptMsg)) {
+      try {
+        await onDeleteGroup(gid)
+        if (activeGroup === gid) {
+          onSelectGroup('all')
+        }
+      } catch (err) {
+        setErrorMsg((err as Error).message)
+      }
+    }
+  }
+
+  const handleTabDrop = async (e: React.DragEvent, targetGroupId: string) => {
+    e.preventDefault()
+    setTabDragOverGroupId(null)
+    const widgetId = e.dataTransfer.getData('text/plain')
+    if (!widgetId) return
+    const widget = board.widgets.find(w => w.id === widgetId)
+    if (widget && widget.group !== targetGroupId) {
+      try {
+        await onUpdateWidget(widgetId, { group: targetGroupId })
+      } catch (err) {
+        setErrorMsg((err as Error).message)
+      }
+    }
+  }
 
   const startInlineRename = (w: MonitorWidget) => {
     setRenamingId(w.id)
@@ -317,10 +724,13 @@ export function MonitorView({
 
   const openEditModal = (w: MonitorWidget) => {
     setEditingWidget(w)
+    setEditSource(w.source || newMonitorSource())
     setEditName(w.name)
     setEditGroup(w.group)
     setEditUnit(w.unit)
-    setEditManual(w.manualValue !== undefined ? String(w.manualValue) : String(w.value))
+    setEditWidth(w.meta?.width || w.meta?.customW || '')
+    setEditHeight(w.meta?.height || w.meta?.customH || '')
+    setEditManual(w.manualValue !== undefined ? String(w.manualValue) : '')
     setEditWarnAbove(w.warnAbove !== undefined ? String(w.warnAbove) : '')
     setEditWarnBelow(w.warnBelow !== undefined ? String(w.warnBelow) : '')
     setEditSubtitle(w.subtitle)
@@ -330,13 +740,33 @@ export function MonitorView({
     e.preventDefault()
     if (!editingWidget) return
     try {
+      const metaPatch: Record<string, string> = {}
+      if (editWidth.trim()) {
+        const cw = clampWidth(Number(editWidth))
+        metaPatch.width = String(cw)
+        metaPatch.customW = String(cw)
+      } else {
+        metaPatch.width = ''
+        metaPatch.customW = ''
+      }
+      if (editHeight.trim()) {
+        const ch = clampHeight(Number(editHeight))
+        metaPatch.height = String(ch)
+        metaPatch.customH = String(ch)
+      } else {
+        metaPatch.height = ''
+        metaPatch.customH = ''
+      }
+
       const patch: Record<string, unknown> = {
+        source: serializeMonitorSource(editSource),
         name: editName.trim(),
         group: editGroup,
         unit: editUnit.trim() || editingWidget.unit,
-        subtitle: editSubtitle.trim()
+        subtitle: editSubtitle.trim(),
+        meta: metaPatch
       }
-      if (editManual.trim() !== '') {
+      if (editSource.type === 'manual' && editManual.trim() !== '') {
         patch.manualValue = Number(editManual)
       } else {
         patch.clearManual = true
@@ -356,6 +786,7 @@ export function MonitorView({
 
   const openAddWidgetModal = () => {
     setNewName('')
+    setNewSource(newMonitorSource())
     setNewGroup(activeGroup === 'all' ? groups[0]?.id || 'host' : activeGroup)
     setNewKind(activeGroup === 'ai' ? 'custom_ai_balance' : 'custom_metric')
     setNewUnit(activeGroup === 'ai' ? '¥' : '°C')
@@ -364,13 +795,28 @@ export function MonitorView({
     setNewWarnBelow(activeGroup === 'ai' ? '20' : '')
     setNewWarnAbove(activeGroup === 'ai' ? '' : '75')
     setNewSubtitle('')
+    setNewWidth('')
+    setNewHeight('')
     setAddingWidget(true)
   }
 
   const handleCreateWidget = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
+      const meta: Record<string, string> = { custom: 'true' }
+      if (newWidth.trim()) {
+        const cw = clampWidth(Number(newWidth))
+        meta.width = String(cw)
+        meta.customW = String(cw)
+      }
+      if (newHeight.trim()) {
+        const ch = clampHeight(Number(newHeight))
+        meta.height = String(ch)
+        meta.customH = String(ch)
+      }
+
       const payload: Record<string, unknown> = {
+        source: serializeMonitorSource(newSource),
         name: newName.trim(),
         group: newGroup,
         kind: newKind,
@@ -378,7 +824,8 @@ export function MonitorView({
         value: Number(newValue) || 0,
         min: 0,
         max: Number(newMax) || 100,
-        subtitle: newSubtitle.trim() || '自定义监控指标'
+        subtitle: newSubtitle.trim() || '自定义监控指标',
+        meta
       }
       if (newWarnAbove.trim() !== '') payload.warnAbove = Number(newWarnAbove)
       if (newWarnBelow.trim() !== '') payload.warnBelow = Number(newWarnBelow)
@@ -403,14 +850,19 @@ export function MonitorView({
             {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
           </button>
           <h1>数据监控画板</h1>
-          <span className="monitor-live-badge">
-            <i />
-            <span>
-              本机硬件与 AI 订阅实时采集 · {board.settings.refreshSeconds}s 轮询
-            </span>
-          </span>
         </div>
         <div className="monitor-header-actions">
+          {onOpenExplorer && (
+            <button
+              type="button"
+              className="monitor-btn"
+              onClick={() => onOpenExplorer(shownWidgets[0] ? [shownWidgets[0].id] : undefined)}
+              title="进入多步筛选与多指标对比界面"
+            >
+              <LineChart size={14} />
+              <span>指标分析</span>
+            </button>
+          )}
           <button
             type="button"
             className="monitor-btn"
@@ -426,18 +878,6 @@ export function MonitorView({
           >
             <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
             <span>{refreshing ? '采集中…' : '立即采样'}</span>
-          </button>
-          <button
-            type="button"
-            className="monitor-btn"
-            onClick={() => {
-              setApiKeyInput('')
-              setRefreshSecInput(String(board.settings.refreshSeconds || 10))
-              setSettingsModal(true)
-            }}
-          >
-            <KeyRound size={14} />
-            <span>DeepSeek 密钥与频率</span>
           </button>
           <button type="button" className="monitor-btn primary" onClick={openAddWidgetModal}>
             <Plus size={15} />
@@ -472,12 +912,26 @@ export function MonitorView({
           {groups.map(g => {
             const count = board.widgets.filter(w => w.group === g.id).length
             const isSelected = activeGroup === g.id
+            const isRenaming = renamingGroupId === g.id
+            const isMenuOpen = tabMenuState?.id === g.id
+            const isDropTarget = tabDragOverGroupId === g.id
+
             return (
-              <div key={g.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                {renamingGroupId === g.id ? (
+              <div
+                key={g.id}
+                className={`monitor-group-tab-wrap ${isDropTarget ? 'drag-over' : ''}`}
+                onDragOver={e => {
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  setTabDragOverGroupId(g.id)
+                }}
+                onDragLeave={() => setTabDragOverGroupId(null)}
+                onDrop={e => void handleTabDrop(e, g.id)}
+              >
+                {isRenaming ? (
                   <input
                     className="widget-inline-rename-input"
-                    style={{ width: 120, height: 30 }}
+                    style={{ width: 120, height: 32 }}
                     aria-label="编辑分组名称"
                     value={groupRenameDraft}
                     autoFocus
@@ -498,64 +952,82 @@ export function MonitorView({
                     }}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    className={`monitor-group-tab ${isSelected ? 'active' : ''}`}
-                    onClick={() => onSelectGroup(g.id)}
-                    onDoubleClick={() => {
-                      setRenamingGroupId(g.id)
-                      setGroupRenameDraft(g.name)
-                    }}
-                    title="双击可重命名分组"
-                  >
-                    {g.id === 'host' ? (
-                      <Cpu size={14} />
-                    ) : g.id === 'ai' ? (
-                      <Sparkles size={14} />
-                    ) : (
-                      <Activity size={14} />
-                    )}
-                    <span>{g.name}</span>
-                    <span className="monitor-group-count">{count}</span>
-                  </button>
+                  <div className={`monitor-group-tab-inner ${isSelected ? 'active' : ''}`}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      className="monitor-group-tab-btn"
+                      onClick={() => onSelectGroup(g.id)}
+                      onDoubleClick={() => {
+                        setRenamingGroupId(g.id)
+                        setGroupRenameDraft(g.name)
+                      }}
+                      title="点击切换分组，双击可重命名，支持拖入指标"
+                    >
+                      {g.id === 'host' ? (
+                        <Cpu size={14} />
+                      ) : g.id === 'ai' ? (
+                        <Sparkles size={14} />
+                      ) : (
+                        <Activity size={14} />
+                      )}
+                      <span>{g.name}</span>
+                      <span className="monitor-group-count">{count}</span>
+                    </button>
+
+                    {/* 三点更多操作按钮 */}
+                    <button
+                      type="button"
+                      className="monitor-tab-more-btn"
+                      aria-label={`${g.name} 更多选项`}
+                      title="更多选项"
+                      aria-expanded={isMenuOpen}
+                      onClick={e => {
+                        e.stopPropagation()
+                        openTabMenu(g.id, e.currentTarget)
+                      }}
+                    >
+                      <MoreHorizontal size={13} />
+                    </button>
+                  </div>
                 )}
               </div>
             )
           })}
+
+          {/* 嵌入式新建分组：失焦非空则建，空则取消，无需突兀按钮 */}
           {addingGroup ? (
-            <form
-              style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}
-              onSubmit={async e => {
-                e.preventDefault()
-                if (!newGroupName.trim()) return
-                await onCreateGroup(newGroupName.trim())
-                setNewGroupName('')
-                setAddingGroup(false)
-              }}
-            >
+            <div className="monitor-group-tab monitor-inline-add-active">
+              <Plus size={14} className="monitor-tab-inline-add-icon" />
               <input
-                className="widget-inline-rename-input"
-                style={{ width: 120, height: 30 }}
-                placeholder="新分组名称…"
+                className="monitor-tab-inline-input"
+                placeholder="分组名称…"
                 aria-label="新分组名称"
                 value={newGroupName}
                 autoFocus
                 onChange={e => setNewGroupName(e.target.value)}
-                onKeyDown={e => e.key === 'Escape' && setAddingGroup(false)}
+                onBlur={() => void commitCreateGroup()}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') void commitCreateGroup()
+                  if (e.key === 'Escape') {
+                    setAddingGroup(false)
+                    setNewGroupName('')
+                  }
+                }}
               />
-              <button type="submit" className="monitor-btn primary" style={{ height: 30 }}>
-                确定
-              </button>
-            </form>
+            </div>
           ) : (
             <button
               type="button"
-              className="monitor-add-group-btn"
-              onClick={() => setAddingGroup(true)}
+              className="monitor-group-tab monitor-inline-add-tab"
+              onClick={() => {
+                setAddingGroup(true)
+                setNewGroupName('')
+              }}
+              title="新建监控分组"
             >
-              <FolderPlus size={13} />
+              <Plus size={14} />
               <span>新建分组</span>
             </button>
           )}
@@ -603,60 +1075,70 @@ export function MonitorView({
       {/* Main Canvas or Table */}
       <div className="monitor-canvas-scroll">
         <div className="monitor-canvas-inner">
-          {/* Summary Strip */}
-          <div className="monitor-summary-strip">
-            <div className="monitor-summary-pill">
-              <div>
-                <span>主机信息指标 ({hostWidgets.length} 项)</span>
-                <strong>
-                  {macTempWidget ? `${macTempWidget.value.toFixed(1)} °C` : '正常'}
-                </strong>
-              </div>
-              <small>
-                外接盘 {extDiskWidget ? `${extDiskWidget.value.toFixed(0)} °C` : '—'}
-              </small>
-            </div>
-            <div className="monitor-summary-pill">
-              <div>
-                <span>AI 订阅监控 ({aiWidgets.length} 项)</span>
-                <strong>
-                  {deepseekWidget
-                    ? `${deepseekWidget.unit} ${deepseekWidget.value.toFixed(2)}`
-                    : '已就绪'}
-                </strong>
-              </div>
-              <small>
-                {board.settings.hasDeepseekKey
-                  ? `已绑密钥 ${board.settings.deepseekKeyMasked}`
-                  : '支持 DeepSeek API 实时拉取'}
-              </small>
-            </div>
-            <div className="monitor-summary-pill">
-              <div>
-                <span>阈值监控状态</span>
-                <strong style={{ color: alertCount > 0 ? '#d97706' : '#3b7a43' }}>
-                  {alertCount > 0 ? `${alertCount} 项预警` : '全部正常'}
-                </strong>
-              </div>
-              <small>点击任意指标名称可自定义命名</small>
-            </div>
-          </div>
-
           {displayMode === 'canvas' ? (
-            <div className="monitor-widgets-grid">
+            <>
+              <div className="monitor-widgets-grid" ref={gridRef}>
               {shownWidgets.map(w => {
                 const ratio = Math.max(
                   0,
                   Math.min(100, ((w.value - w.min) / (w.max - w.min || 1)) * 100)
                 )
+                const customW =
+                  localSizes[w.id]?.width ??
+                  (w.meta?.width
+                    ? parseInt(w.meta.width, 10)
+                    : w.meta?.customW
+                    ? parseInt(w.meta.customW, 10)
+                    : undefined)
+                const customH =
+                  localSizes[w.id]?.height ??
+                  (w.meta?.height
+                    ? parseInt(w.meta.height, 10)
+                    : w.meta?.customH
+                    ? parseInt(w.meta.customH, 10)
+                    : undefined)
+                const hasCustomSize = Boolean(customW || customH)
+                const cardStyle: React.CSSProperties = {
+                  ...(customW ? { width: `${customW}px`, flex: '0 0 auto' } : {}),
+                  ...(customH ? { height: `${customH}px`, minHeight: `${customH}px` } : {})
+                }
+
                 return (
                   <article
                     key={w.id}
                     data-widget-id={w.id}
-                    className={`monitor-widget-card status-${w.status}`}
+                    style={cardStyle}
+                    className={`monitor-widget-card status-${w.status} ${
+                      draggingCard?.widget.id === w.id ? 'is-dragging-source' : ''
+                    } ${resizingId === w.id ? 'is-resizing' : ''} ${
+                      hasCustomSize ? 'has-custom-size' : ''
+                    }`}
+                    onMouseDown={e => startCardDrag(e, w)}
+                    onClick={e => {
+                      if (wasDraggingRef.current || draggingCard || renamingId || resizingId || sizePopoverId) return
+                      const target = e.target as HTMLElement
+                      if (
+                        target.closest('button') ||
+                        target.closest('input') ||
+                        target.closest('.widget-resize-handle') ||
+                        target.closest('.widget-drag-handle') ||
+                        target.closest('.widget-size-popover')
+                      ) {
+                        return
+                      }
+                      setSelectedDetailWidgetId(w.id)
+                    }}
+                    title="点击查看每分钟折线图"
                   >
                     <div className="widget-card-top">
                       <div className="widget-title-area">
+                        <span
+                          className="widget-drag-handle"
+                          title="按住拖拽自由调整卡片位置"
+                          aria-label="拖拽调整卡片位置"
+                        >
+                          <GripVertical size={14} />
+                        </span>
                         <span className="widget-group-tag">
                           {widgetIcon(w.kind)}
                           <span>{groupNameMap[w.group] || '未分组'}</span>
@@ -689,21 +1171,47 @@ export function MonitorView({
                       </div>
 
                       <div className="widget-card-actions">
-                        <span className={`widget-status-badge ${w.status}`}>
-                          {w.status === 'critical'
+                        <span
+                          className={`widget-status-badge ${w.status}`}
+                          title={
+                            w.lastError ||
+                            (w.updated ? `上次成功：${w.updated}` : '尚未成功采集')
+                          }
+                        >
+                          {w.source?.type === 'unconfigured'
+                            ? '待配置'
+                            : w.status === 'pending'
+                            ? '待采集'
+                            : w.status === 'error'
+                            ? '采集失败'
+                            : w.status === 'critical'
                             ? '告警'
                             : w.status === 'warning'
                             ? '预警'
                             : '正常'}
                         </span>
+                        {onOpenExplorer && (
+                          <button
+                            type="button"
+                            className="widget-icon-btn"
+                            title="进入独立界面，多步筛选与多指标对比"
+                            aria-label={`深度分析 ${w.name}`}
+                            onClick={e => {
+                              e.stopPropagation()
+                              onOpenExplorer([w.id])
+                            }}
+                          >
+                            <LineChart size={13} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="widget-icon-btn"
-                          title="联动 Agent 诊断此指标"
-                          aria-label={`Agent 诊断 ${w.name}`}
-                          onClick={() => onAskAgentWithMetric(w)}
+                          title="调整卡片尺寸（以 10px 步进）"
+                          aria-label={`调整 ${w.name} 尺寸`}
+                          onClick={e => openSizePopover(w, e)}
                         >
-                          <Bot size={14} />
+                          <Maximize2 size={13} />
                         </button>
                         <button
                           type="button"
@@ -717,7 +1225,175 @@ export function MonitorView({
                       </div>
                     </div>
 
-                    <div className="widget-value-row">
+                    {/* Size Popover (quantized to 10px steps) */}
+                    {sizePopoverId === w.id && (
+                      <div
+                        className="widget-size-popover"
+                        onClick={e => e.stopPropagation()}
+                        onMouseDown={e => e.stopPropagation()}
+                      >
+                        <div className="widget-size-popover-header">
+                          <span>卡片尺寸（10px 步进）</span>
+                          <button
+                            type="button"
+                            className="widget-size-close-btn"
+                            aria-label="关闭尺寸设置"
+                            onClick={() => setSizePopoverId(null)}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+
+                        <div className="widget-size-field">
+                          <div className="widget-size-field-label">
+                            <span>宽度</span>
+                            <span className="widget-size-val">{popoverWidth} px</span>
+                          </div>
+                          <div className="widget-size-stepper-row">
+                            <button
+                              type="button"
+                              className="widget-size-step-btn"
+                              onClick={() => setPopoverWidth(clampWidth(popoverWidth - 10))}
+                              title="减少 10px"
+                            >
+                              -10
+                            </button>
+                            <input
+                              type="number"
+                              step={10}
+                              min={240}
+                              max={1400}
+                              value={popoverWidth}
+                              aria-label="卡片宽度"
+                              onChange={e =>
+                                setPopoverWidth(roundToTen(Number(e.target.value) || 240))
+                              }
+                              className="widget-size-number-input"
+                            />
+                            <button
+                              type="button"
+                              className="widget-size-step-btn"
+                              onClick={() => setPopoverWidth(clampWidth(popoverWidth + 10))}
+                              title="增加 10px"
+                            >
+                              +10
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="widget-size-field">
+                          <div className="widget-size-field-label">
+                            <span>高度</span>
+                            <span className="widget-size-val">{popoverHeight} px</span>
+                          </div>
+                          <div className="widget-size-stepper-row">
+                            <button
+                              type="button"
+                              className="widget-size-step-btn"
+                              onClick={() => setPopoverHeight(clampHeight(popoverHeight - 10))}
+                              title="减少 10px"
+                            >
+                              -10
+                            </button>
+                            <input
+                              type="number"
+                              step={10}
+                              min={160}
+                              max={800}
+                              value={popoverHeight}
+                              aria-label="卡片高度"
+                              onChange={e =>
+                                setPopoverHeight(roundToTen(Number(e.target.value) || 160))
+                              }
+                              className="widget-size-number-input"
+                            />
+                            <button
+                              type="button"
+                              className="widget-size-step-btn"
+                              onClick={() => setPopoverHeight(clampHeight(popoverHeight + 10))}
+                              title="增加 10px"
+                            >
+                              +10
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="widget-size-presets">
+                          <div className="widget-size-presets-label">快速预设（10的倍数）</div>
+                          <div className="widget-size-presets-chips">
+                            <button
+                              type="button"
+                              className="widget-size-chip"
+                              onClick={() => {
+                                setPopoverWidth(320)
+                                setPopoverHeight(180)
+                              }}
+                            >
+                              紧凑 320×180
+                            </button>
+                            <button
+                              type="button"
+                              className="widget-size-chip"
+                              onClick={() => {
+                                setPopoverWidth(380)
+                                setPopoverHeight(220)
+                              }}
+                            >
+                              标准 380×220
+                            </button>
+                            <button
+                              type="button"
+                              className="widget-size-chip"
+                              onClick={() => {
+                                setPopoverWidth(560)
+                                setPopoverHeight(220)
+                              }}
+                            >
+                              加宽 560×220
+                            </button>
+                            <button
+                              type="button"
+                              className="widget-size-chip"
+                              onClick={() => {
+                                setPopoverWidth(780)
+                                setPopoverHeight(240)
+                              }}
+                            >
+                              通栏 780×240
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="widget-size-popover-actions">
+                          <button
+                            type="button"
+                            className="widget-size-reset-btn"
+                            onClick={() => resetCardSize(w.id)}
+                            title="恢复默认大小"
+                          >
+                            <RotateCcw size={12} />
+                            <span>重置默认</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="monitor-btn primary"
+                            style={{ height: 26, fontSize: 12, padding: '0 10px' }}
+                            onClick={() => applyPopoverSize(w.id)}
+                          >
+                            确定
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div
+                      className="widget-value-row clickable"
+                      title="点击查看每分钟折线图详情"
+                      onClick={e => {
+                        e.stopPropagation()
+                        setSelectedDetailWidgetId(w.id)
+                      }}
+                    >
                       <div className="widget-number-box">
                         {(w.unit === '¥' || w.unit === '$') && (
                           <span className="widget-unit">{w.unit}</span>
@@ -730,22 +1406,74 @@ export function MonitorView({
                       <Sparkline values={w.history} status={w.status} id={w.id} />
                     </div>
 
-                    <div className="widget-meter-track" title={`量程 ${w.min} ~ ${w.max} ${w.unit}`}>
+                    <div
+                      className="widget-meter-track"
+                      title={`量程 ${w.min} ~ ${w.max} ${w.unit}`}
+                    >
                       <div className="widget-meter-fill" style={{ width: `${ratio}%` }} />
                     </div>
 
+                    {w.lastError && (
+                      <div
+                        className="monitor-source-error"
+                        title={w.updated ? `上次成功：${w.updated}` : '尚未成功采集'}
+                      >
+                        {w.lastError}
+                        {w.updated ? ' · 显示上次成功值' : ''}
+                      </div>
+                    )}
                     <div className="widget-card-footer">
                       <span className="widget-subtitle" title={w.subtitle}>
                         {w.subtitle}
                       </span>
-                      <span className="widget-source-tag">
-                        {w.sourceMode === 'live' ? '实时传感器' : '支持校准'}
-                      </span>
                     </div>
+
+                    {/* Quantized resize handles */}
+                    <div
+                      className="widget-resize-handle widget-resize-e"
+                      data-resize-handle="e"
+                      title="拖动调整宽度（以 10px 步进）"
+                      onMouseDown={e => startCardResize(e, w, 'e')}
+                    />
+                    <div
+                      className="widget-resize-handle widget-resize-s"
+                      data-resize-handle="s"
+                      title="拖动调整高度（以 10px 步进）"
+                      onMouseDown={e => startCardResize(e, w, 's')}
+                    />
+                    <div
+                      className="widget-resize-handle widget-resize-se"
+                      data-resize-handle="se"
+                      title="拖动右下角自由缩放长宽（以 10px 步进）"
+                      onMouseDown={e => startCardResize(e, w, 'se')}
+                    />
+                    {resizingId === w.id && resizingDims && (
+                      <div className="widget-dimension-badge">
+                        {resizingDims.width} × {resizingDims.height} px
+                      </div>
+                    )}
                   </article>
                 )
               })}
             </div>
+            {draggingCard && (
+              <div
+                className="monitor-widget-drag-ghost"
+                style={{
+                  left: draggingCard.currentX - 24,
+                  top: draggingCard.currentY - 24,
+                  width: Math.min(360, draggingCard.cardWidth),
+                  height: Math.min(220, draggingCard.cardHeight)
+                }}
+              >
+                <div className="drag-ghost-title">{draggingCard.widget.name}</div>
+                <div className="drag-ghost-value">
+                  {formatMetricValue(draggingCard.widget)}
+                  <span>{draggingCard.widget.unit}</span>
+                </div>
+              </div>
+            )}
+          </>
           ) : (
             <div className="bitable-container" data-testid="monitor-bitable">
               <table className="bitable-table">
@@ -813,7 +1541,11 @@ export function MonitorView({
                             : `${formatMetricValue(w)} ${w.unit}`}
                         </strong>
                       </td>
-                      <td>
+                      <td
+                        style={{ cursor: 'pointer' }}
+                        title="点击查看每分钟折线图详情"
+                        onClick={() => setSelectedDetailWidgetId(w.id)}
+                      >
                         <Sparkline values={w.history} status={w.status} id={`tbl-${w.id}`} />
                       </td>
                       <td>
@@ -825,8 +1557,8 @@ export function MonitorView({
                       </td>
                       <td>{w.subtitle}</td>
                       <td>
-                        <span className={`widget-status-badge ${w.status}`}>
-                          {w.status === 'critical'
+                        <span className={`widget-status-badge ${w.status}`} title={w.lastError || (w.updated ? `上次成功：${w.updated}` : '尚未成功采集')}>
+                          {w.source?.type === 'unconfigured' ? '待配置' : w.status === 'pending' ? '待采集' : w.status === 'error' ? '采集失败' : w.status === 'critical'
                             ? '告警'
                             : w.status === 'warning'
                             ? '预警'
@@ -873,90 +1605,198 @@ export function MonitorView({
           onMouseDown={e => e.target === e.currentTarget && setEditingWidget(null)}
         >
           <form className="modal monitor-modal-form" onSubmit={handleSaveEditWidget}>
-            <h2>配置监控项 · {editingWidget.name}</h2>
-            <label className="monitor-field">
-              <span>自定义显示名称</span>
-              <input
-                aria-label="自定义显示名称"
-                value={editName}
-                onChange={e => setEditName(e.target.value)}
-                required
-              />
-            </label>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>所属 Tab 分组</span>
-                <select value={editGroup} onChange={e => setEditGroup(e.target.value)}>
-                  {groups.map(g => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="monitor-field">
-                <span>单位</span>
-                <input value={editUnit} onChange={e => setEditUnit(e.target.value)} />
-              </label>
-            </div>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>手动校准值（留空则使用实时传感器）</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  aria-label="手动校准值"
-                  placeholder="留空自动采集"
-                  value={editManual}
-                  onChange={e => setEditManual(e.target.value)}
-                />
-              </label>
-              <label className="monitor-field">
-                <span>来源说明 / 备注</span>
-                <input value={editSubtitle} onChange={e => setEditSubtitle(e.target.value)} />
-              </label>
-            </div>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>高温/高负载预警上限 (&gt;)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="例如 75"
-                  value={editWarnAbove}
-                  onChange={e => setEditWarnAbove(e.target.value)}
-                />
-              </label>
-              <label className="monitor-field">
-                <span>余额不足预警下限 (&lt;)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="例如 20"
-                  value={editWarnBelow}
-                  onChange={e => setEditWarnBelow(e.target.value)}
-                />
-              </label>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12 }}>
+            <div className="monitor-modal-header">
+              <div className="monitor-modal-header-left">
+                <div className="monitor-modal-icon-badge">
+                  <SlidersHorizontal size={18} />
+                </div>
+                <div className="monitor-modal-title-col">
+                  <h2 className="monitor-modal-title">配置监控项 · {editingWidget.name}</h2>
+                  <div className="monitor-modal-subtitle">
+                    <span>上次尝试：{editingWidget.lastAttempt ? new Date(editingWidget.lastAttempt).toLocaleTimeString() : '尚未采集'}</span>
+                    <span>·</span>
+                    <span>上次成功：{editingWidget.updated ? new Date(editingWidget.updated).toLocaleTimeString() : '暂无有效读数'}</span>
+                  </div>
+                </div>
+              </div>
               <button
                 type="button"
-                className="secondary"
-                style={{ color: '#ac6253' }}
+                className="monitor-modal-close-btn"
+                aria-label="关闭弹窗"
+                onClick={() => setEditingWidget(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <MonitorSourceEditor source={editSource} onChange={setEditSource} widgetId={editingWidget.id} />
+            {editingWidget.lastError && <p role="status" className="monitor-source-error">{editingWidget.lastError}</p>}
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">基础属性</div>
+              <div className="monitor-modal-group">
+                <label className="monitor-field">
+                  <span className="monitor-field-label">自定义显示名称</span>
+                  <input
+                    aria-label="自定义显示名称"
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    required
+                  />
+                </label>
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">所属 Tab 分组</span>
+                    <div className="monitor-select-wrap">
+                      <select value={editGroup} onChange={e => setEditGroup(e.target.value)}>
+                        {groups.map(g => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="monitor-select-chevron" />
+                    </div>
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">单位</span>
+                    <input value={editUnit} onChange={e => setEditUnit(e.target.value)} />
+                  </label>
+                </div>
+                <div className="monitor-field-row">
+                  {editSource.type === 'manual' && (
+                    <label className="monitor-field">
+                      <span className="monitor-field-label">手动数值</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        aria-label="手动校准值"
+                        placeholder="留空自动采集"
+                        value={editManual}
+                        onChange={e => setEditManual(e.target.value)}
+                        required
+                      />
+                    </label>
+                  )}
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">来源说明 / 备注</span>
+                    <input value={editSubtitle} onChange={e => setEditSubtitle(e.target.value)} />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">预警与阈值</div>
+              <div className="monitor-modal-group">
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">高温/高负载预警上限 (&gt;)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="例如 75"
+                      value={editWarnAbove}
+                      onChange={e => setEditWarnAbove(e.target.value)}
+                    />
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">余额不足预警下限 (&lt;)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="例如 20"
+                      value={editWarnBelow}
+                      onChange={e => setEditWarnBelow(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">卡片尺寸设置（以 10px 步进）</div>
+              <div className="monitor-modal-group">
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">宽度 (px, 10的倍数, 留空自适应)</span>
+                    <input
+                      type="number"
+                      step={10}
+                      min={240}
+                      max={1400}
+                      placeholder="例如 380"
+                      value={editWidth}
+                      onChange={e => setEditWidth(e.target.value)}
+                    />
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">高度 (px, 10的倍数, 留空自适应)</span>
+                    <input
+                      type="number"
+                      step={10}
+                      min={160}
+                      max={800}
+                      placeholder="例如 220"
+                      value={editHeight}
+                      onChange={e => setEditHeight(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="monitor-modal-tip-card">
+              <div className="monitor-modal-tip-text">
+                <SlidersHorizontal size={14} />
+                <span>在画板上可直接拖动卡片右下角缩放大小，支持自由布局与自适应流式排版。</span>
+              </div>
+              {(editingWidget.meta?.width || editingWidget.meta?.height || editingWidget.meta?.customW || editingWidget.meta?.customH) && (
+                <button
+                  type="button"
+                  className="monitor-modal-reset-size-btn"
+                  onClick={async () => {
+                    const { customW: _w, customH: _h, width: _mw, height: _mh, ...restMeta } = editingWidget.meta || {}
+                    await onUpdateWidget(editingWidget.id, {
+                      meta: { width: '', height: '', customW: '', customH: '' }
+                    })
+                    setEditingWidget({
+                      ...editingWidget,
+                      meta: restMeta
+                    })
+                    setEditWidth('')
+                    setEditHeight('')
+                  }}
+                  title="恢复为默认的响应式流式布局大小"
+                >
+                  <RefreshCw size={12} />
+                  <span>恢复默认尺寸</span>
+                </button>
+              )}
+            </div>
+
+            <div className="monitor-modal-footer">
+              <button
+                type="button"
+                className="monitor-btn-danger"
                 onClick={async () => {
                   await onDeleteWidget(editingWidget.id)
                   setEditingWidget(null)
                 }}
               >
                 <Trash2 size={14} />
-                删除此项
+                <span>删除此项</span>
               </button>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="secondary" onClick={() => setEditingWidget(null)}>
-                  取消
-                </button>
-                <button type="submit" className="primary">
+              <div className="monitor-modal-footer-right">
+                <button type="submit" className="monitor-btn-primary">
                   保存配置
+                </button>
+                <button
+                  type="button"
+                  className="monitor-btn-cancel"
+                  onClick={() => setEditingWidget(null)}
+                >
+                  取消
                 </button>
               </div>
             </div>
@@ -971,172 +1811,248 @@ export function MonitorView({
           onMouseDown={e => e.target === e.currentTarget && setAddingWidget(false)}
         >
           <form className="modal monitor-modal-form" onSubmit={handleCreateWidget}>
-            <h2>新增监控项</h2>
-            <label className="monitor-field">
-              <span>自定义监控名称</span>
-              <input
-                aria-label="自定义监控名称"
-                placeholder="例如：雷电4阵列温度 / OpenAI Codex 余额"
-                value={newName}
-                onChange={e => setNewName(e.target.value)}
-                autoFocus
-                required
-              />
-            </label>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>所属 Tab 分组</span>
-                <select value={newGroup} onChange={e => setNewGroup(e.target.value)}>
-                  {groups.map(g => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="monitor-field">
-                <span>指标模板类型</span>
-                <select
-                  value={newKind}
-                  onChange={e => {
-                    const k = e.target.value
-                    setNewKind(k)
-                    if (k === 'custom_ai_balance' || k === 'deepseek_balance') {
-                      setNewUnit('¥')
-                      setNewMax('300')
-                    } else if (k === 'mac_temp' || k === 'ext_disk_temp') {
-                      setNewUnit('°C')
-                      setNewMax('100')
-                    } else if (k === 'mac_fan') {
-                      setNewUnit('RPM')
-                      setNewMax('3200')
-                    } else if (k === 'mac_power') {
-                      setNewUnit('W')
-                      setNewMax('65')
-                    }
-                  }}
-                >
-                  <option value="custom_ai_balance">AI 订阅余额 / Token 额度</option>
-                  <option value="ext_disk_temp">外接磁盘 SMART 温度</option>
-                  <option value="mac_temp">主机温度传感器</option>
-                  <option value="mac_fan">主机风扇转速</option>
-                  <option value="mac_power">主机实时功耗</option>
-                  <option value="custom_metric">自定义通用指标</option>
-                </select>
-              </label>
-            </div>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>当前初始数值</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={newValue}
-                  onChange={e => setNewValue(e.target.value)}
-                />
-              </label>
-              <label className="monitor-field">
-                <span>单位（°C / RPM / W / ¥ / $）</span>
-                <input value={newUnit} onChange={e => setNewUnit(e.target.value)} />
-              </label>
-            </div>
-            <div className="monitor-field-row">
-              <label className="monitor-field">
-                <span>预警上限 (&gt; 可选)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="如温度 75"
-                  value={newWarnAbove}
-                  onChange={e => setNewWarnAbove(e.target.value)}
-                />
-              </label>
-              <label className="monitor-field">
-                <span>预警下限 (&lt; 可选)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  placeholder="如余额 20"
-                  value={newWarnBelow}
-                  onChange={e => setNewWarnBelow(e.target.value)}
-                />
-              </label>
-            </div>
-            <label className="monitor-field">
-              <span>数据源描述</span>
-              <input
-                placeholder="例如：Hermes 节点集群 / 雷电硬盘盒"
-                value={newSubtitle}
-                onChange={e => setNewSubtitle(e.target.value)}
-              />
-            </label>
-            <div>
-              <button type="button" className="secondary" onClick={() => setAddingWidget(false)}>
-                取消
+            <div className="monitor-modal-header">
+              <div className="monitor-modal-header-left">
+                <div className="monitor-modal-icon-badge">
+                  <Plus size={18} />
+                </div>
+                <div className="monitor-modal-title-col">
+                  <h2 className="monitor-modal-title">新增监控项</h2>
+                  <div className="monitor-modal-subtitle">
+                    添加硬件传感器、自定义指标或 AI 订阅余额卡片
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="monitor-modal-close-btn"
+                aria-label="关闭弹窗"
+                onClick={() => setAddingWidget(false)}
+              >
+                <X size={16} />
               </button>
-              <button type="submit" className="primary">
-                添加监控项
+            </div>
+
+            <MonitorSourceEditor source={newSource} onChange={setNewSource} />
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">基础属性</div>
+              <div className="monitor-modal-group">
+                <label className="monitor-field">
+                  <span className="monitor-field-label">自定义监控名称</span>
+                  <input
+                    aria-label="自定义监控名称"
+                    placeholder="例如：雷电4阵列温度 / OpenAI Codex 余额"
+                    value={newName}
+                    onChange={e => setNewName(e.target.value)}
+                    autoFocus
+                    required
+                  />
+                </label>
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">所属 Tab 分组</span>
+                    <div className="monitor-select-wrap">
+                      <select value={newGroup} onChange={e => setNewGroup(e.target.value)}>
+                        {groups.map(g => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="monitor-select-chevron" />
+                    </div>
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">指标模板类型</span>
+                    <div className="monitor-select-wrap">
+                      <select
+                        value={newKind}
+                        onChange={e => {
+                          const k = e.target.value
+                          setNewKind(k)
+                          if (k === 'custom_ai_balance' || k === 'deepseek_balance') {
+                            setNewUnit('¥')
+                            setNewMax('300')
+                          } else if (k === 'mac_temp' || k === 'ext_disk_temp') {
+                            setNewUnit('°C')
+                            setNewMax('100')
+                          } else if (k === 'mac_fan') {
+                            setNewUnit('RPM')
+                            setNewMax('3200')
+                          } else if (k === 'mac_power') {
+                            setNewUnit('W')
+                            setNewMax('65')
+                          }
+                        }}
+                      >
+                        <option value="custom_ai_balance">AI 订阅余额 / Token 额度</option>
+                        <option value="ext_disk_temp">外接磁盘 SMART 温度</option>
+                        <option value="mac_temp">主机温度传感器</option>
+                        <option value="mac_fan">主机风扇转速</option>
+                        <option value="mac_power">主机实时功耗</option>
+                        <option value="custom_metric">自定义通用指标</option>
+                      </select>
+                      <ChevronDown size={14} className="monitor-select-chevron" />
+                    </div>
+                  </label>
+                </div>
+                <div className="monitor-field-row">
+                  {newSource.type === 'manual' && (
+                    <label className="monitor-field">
+                      <span className="monitor-field-label">当前初始数值</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={newValue}
+                        onChange={e => setNewValue(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">计量单位</span>
+                    <input
+                      placeholder="°C / RPM / W / ¥ / $"
+                      value={newUnit}
+                      onChange={e => setNewUnit(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <label className="monitor-field">
+                  <span className="monitor-field-label">数据源说明 / 备注</span>
+                  <input
+                    placeholder="例如：Hermes 节点集群 / 雷电硬盘盒"
+                    value={newSubtitle}
+                    onChange={e => setNewSubtitle(e.target.value)}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">预警与阈值</div>
+              <div className="monitor-modal-group">
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">预警上限 (&gt; 可选)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="如温度 75"
+                      value={newWarnAbove}
+                      onChange={e => setNewWarnAbove(e.target.value)}
+                    />
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">预警下限 (&lt; 可选)</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      placeholder="如余额 20"
+                      value={newWarnBelow}
+                      onChange={e => setNewWarnBelow(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="monitor-modal-section">
+              <div className="monitor-modal-section-title">卡片尺寸设置（以 10px 步进）</div>
+              <div className="monitor-modal-group">
+                <div className="monitor-field-row">
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">宽度 (px, 10的倍数, 可选)</span>
+                    <input
+                      type="number"
+                      step={10}
+                      min={240}
+                      max={1400}
+                      placeholder="例如 380"
+                      value={newWidth}
+                      onChange={e => setNewWidth(e.target.value)}
+                    />
+                  </label>
+                  <label className="monitor-field">
+                    <span className="monitor-field-label">高度 (px, 10的倍数, 可选)</span>
+                    <input
+                      type="number"
+                      step={10}
+                      min={160}
+                      max={800}
+                      placeholder="例如 220"
+                      value={newHeight}
+                      onChange={e => setNewHeight(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="monitor-modal-tip-card">
+              <div className="monitor-modal-tip-text">
+                <SlidersHorizontal size={14} />
+                <span>新建卡片将以自适应布局呈现，在画板中可直接拖动右下角调整大小。</span>
+              </div>
+            </div>
+
+            <div className="monitor-modal-footer monitor-modal-footer-end">
+              <button type="submit" className="monitor-btn-primary" aria-label="添加监控项">
+                添加
+              </button>
+              <button
+                type="button"
+                className="monitor-btn-cancel"
+                onClick={() => setAddingWidget(false)}
+              >
+                取消
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* DeepSeek API Key & Polling Settings Modal */}
-      {settingsModal && (
+      {/* 顶部 Tab 栏分组操作菜单：使用 createPortal 挂载在 body 上，绝不被任何容器裁切 */}
+      {tabMenuState && createPortal(
         <div
-          className="modal-backdrop"
-          onMouseDown={e => e.target === e.currentTarget && setSettingsModal(false)}
+          className="monitor-group-menu-popover"
+          role="menu"
+          style={{
+            position: 'fixed',
+            top: tabMenuState.top,
+            left: tabMenuState.left,
+            zIndex: 1000
+          }}
         >
-          <form
-            className="modal monitor-modal-form"
-            onSubmit={async e => {
-              e.preventDefault()
-              const payload: { deepseekApiKey?: string; refreshSeconds?: number } = {
-                refreshSeconds: Number(refreshSecInput) || 10
-              }
-              if (apiKeyInput.trim() !== '') {
-                payload.deepseekApiKey = apiKeyInput.trim()
-              }
-              await onSaveSettings(payload)
-              setSettingsModal(false)
+          <button
+            type="button"
+            className="monitor-group-menu-item"
+            onClick={e => {
+              e.stopPropagation()
+              const targetId = tabMenuState.id
+              setTabMenuState(null)
+              setRenamingGroupId(targetId)
+              setGroupRenameDraft(groups.find(x => x.id === targetId)?.name || '')
             }}
           >
-            <h2>DeepSeek 余额接入与采样设置</h2>
-            <label className="monitor-field">
-              <span>
-                DeepSeek API Key{' '}
-                {board.settings.hasDeepseekKey
-                  ? `（当前已绑定：${board.settings.deepseekKeyMasked}）`
-                  : '（配置后自动请求 api.deepseek.com/user/balance）'}
-              </span>
-              <input
-                type="password"
-                placeholder="输入 sk-... 更新密钥，留空保持现有设置"
-                value={apiKeyInput}
-                onChange={e => setApiKeyInput(e.target.value)}
-              />
-            </label>
-            <label className="monitor-field">
-              <span>自动轮询采样间隔（秒）</span>
-              <input
-                type="number"
-                min={3}
-                max={3600}
-                value={refreshSecInput}
-                onChange={e => setRefreshSecInput(e.target.value)}
-              />
-            </label>
-            <div>
-              <button type="button" className="secondary" onClick={() => setSettingsModal(false)}>
-                取消
-              </button>
-              <button type="submit" className="primary">
-                保存并同步
-              </button>
-            </div>
-          </form>
-        </div>
+            <Pencil size={13} />
+            <span>重命名分组</span>
+          </button>
+          <button
+            type="button"
+            className="monitor-group-menu-item danger"
+            onClick={e => {
+              e.stopPropagation()
+              const targetId = tabMenuState.id
+              setTabMenuState(null)
+              void handleDeleteGroup(targetId)
+            }}
+          >
+            <Trash2 size={13} />
+            <span>删除分组</span>
+          </button>
+        </div>,
+        document.body
       )}
     </div>
   )

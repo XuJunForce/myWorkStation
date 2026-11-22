@@ -1,0 +1,414 @@
+.qm-trash-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  background: var(--bg-primary, #ffffff);
+  color: var(--text-primary, #1f2329);
+}
+
+.qm-trash-header {
+  height: 48px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle, rgba(31, 35, 41, 0.08));
+  flex-shrink: 0;
+}
+
+.qm-trash-header-title {
+  flex: 1;
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary, #1f2329);
+}
+
+.qm-trash-empty-btn {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary, #1f2329);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.qm-trash-empty-btn:hover {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.06));
+}
+
+.qm-trash-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #646a73);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qm-trash-icon-btn:hover {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.06));
+  color: var(--text-primary, #1f2329);
+}
+
+.qm-trash-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.qm-trash-empty-illus {
+  width: 120px;
+  height: 120px;
+  user-select: none;
+}
+
+.qm-trash-empty-text {
+  font-size: 14px;
+  color: var(--text-secondary, #646a73);
+}
+
+.qm-trash-table-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.qm-trash-table-head {
+  height: 33px;
+  margin: 0 24px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle, rgba(31, 35, 41, 0.08));
+  font-size: 12px;
+  color: var(--text-secondary, #646a73);
+  flex-shrink: 0;
+}
+
+.qm-trash-col-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.qm-trash-col-loc {
+  width: 168px;
+  flex-shrink: 0;
+}
+
+.qm-trash-col-time {
+  width: 168px;
+  flex-shrink: 0;
+}
+
+.qm-trash-col-act {
+  width: 64px;
+  flex-shrink: 0;
+}
+
+.qm-trash-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 12px 32px;
+}
+
+.qm-trash-row {
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  cursor: default;
+  transition: background-color 0.12s ease;
+}
+
+.qm-trash-row.is-hovered {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.05));
+}
+
+.qm-trash-cell-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 12px;
+}
+
+.qm-trash-entry-emoji {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.qm-trash-entry-icon {
+  color: var(--text-secondary, #646a73);
+  flex-shrink: 0;
+}
+
+.qm-trash-entry-name {
+  font-size: 14px;
+  color: var(--text-primary, #1f2329);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qm-trash-cell-loc {
+  width: 168px;
+  padding-right: 12px;
+  font-size: 12px;
+  color: var(--text-secondary, #646a73);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.qm-trash-cell-time {
+  width: 168px;
+  font-size: 12px;
+  color: var(--text-secondary, #646a73);
+  flex-shrink: 0;
+}
+
+.qm-trash-cell-act {
+  width: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.qm-trash-more-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #646a73);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qm-trash-more-btn:hover {
+  background: var(--bg-hover-strong, rgba(31, 35, 41, 0.08));
+  color: var(--text-primary, #1f2329);
+}
+
+.qm-trash-menu {
+  position: fixed;
+  z-index: 2200;
+  min-width: 160px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--bg-elevated, #ffffff);
+  border: 1px solid var(--border-default, rgba(31, 35, 41, 0.12));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+}
+
+.qm-trash-menu-item {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary, #1f2329);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.qm-trash-menu-item:hover {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.06));
+}
+
+.qm-trash-menu-item.is-danger {
+  color: #dc2626;
+}
+
+.qm-trash-menu-item.is-danger:hover {
+  background: rgba(220, 38, 38, 0.08);
+}
+
+/* Confirmation Modal (400px wide, radius 16px, p 20px) */
+.qm-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qm-confirm-modal {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--bg-elevated, #ffffff);
+  border: 1px solid var(--border-default, rgba(31, 35, 41, 0.12));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qm-confirm-header {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qm-confirm-warn-icon {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.qm-confirm-title {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary, #1f2329);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qm-confirm-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #646a73);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qm-confirm-close:hover {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.06));
+}
+
+.qm-confirm-body {
+  padding-left: 28px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary, #646a73);
+}
+
+.qm-confirm-footer {
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qm-confirm-footer-left {
+  display: flex;
+  align-items: center;
+}
+
+.qm-confirm-no-ask {
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary, #646a73);
+  cursor: pointer;
+}
+
+.qm-confirm-checkbox {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--border-default, rgba(31, 35, 41, 0.25));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.qm-confirm-checkbox.is-checked {
+  background: #3370ff;
+  border-color: #3370ff;
+}
+
+.qm-confirm-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qm-confirm-btn {
+  min-width: 64px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qm-confirm-btn-cancel {
+  border: 1px solid var(--border-default, rgba(31, 35, 41, 0.16));
+  background: transparent;
+  color: var(--text-primary, #1f2329);
+}
+
+.qm-confirm-btn-cancel:hover {
+  background: var(--bg-hover, rgba(31, 35, 41, 0.06));
+}
+
+.qm-confirm-btn-primary {
+  border: none;
+  background: #3370ff;
+  color: #ffffff;
+}
+
+.qm-confirm-btn-primary:hover {
+  background: #285fd9;
+}
+
+.qm-confirm-btn-danger {
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.qm-confirm-btn-danger:hover {
+  background: #b91c1c;
+}

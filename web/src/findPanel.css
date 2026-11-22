@@ -1,2 +1,161 @@
-.find-panel{position:absolute;top:8px;right:16px;width:404px;max-width:calc(100% - 32px);z-index:35;background:var(--bg,#fff);border:1px solid var(--border,#e5e5e5);border-radius:12px;box-shadow:0 12px 36px #0003;color:var(--text,#292929)}
-.find-tabs{height:44px;padding:0 20px;display:flex;gap:24px;border-bottom:1px solid var(--border,#eee);position:relative}.find-tabs>button{padding:0;font-size:15px;border-radius:0;position:relative}.find-tabs>button[aria-selected=true]{color:#3370ff;font-weight:600}.find-tabs>button[aria-selected=true]:after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:#3370ff;border-radius:1px}.find-tabs>.find-close{position:absolute;right:10px;top:10px;width:24px;height:24px;display:grid;place-items:center}.find-body{padding:16px 20px 20px}.find-body label{display:block;font-size:13px;line-height:20px;margin-bottom:6px}.find-input{height:30px;border:1px solid var(--border,#ddd);border-radius:9px;padding:0 10px;display:flex;align-items:center;gap:8px;background:var(--bg,#fff)}.find-input:focus-within{border-color:#3370ff}.find-input input{width:0;flex:1;min-width:0;background:none;border:0;outline:0;font:inherit;font-size:13px;color:inherit;padding:0}.find-input span{font-size:12px;color:var(--muted,#888);white-space:nowrap}.find-body .replace-label{margin-top:14px}.find-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.find-actions button{width:80px;height:30px;font-size:13px;border:1px solid var(--border,#ddd);border-radius:9px;box-shadow:0 1px 2px #0001;display:grid;place-items:center;padding:0}.find-actions .find-primary{background:#3370ff;color:white;font-weight:600;border-color:#3370ff}.find-actions button:disabled{opacity:.4;cursor:not-allowed}.find-hit{background:#ffe58f;color:#222}.find-current{background:#ffb74d;outline:1px solid #d98b16}.document-scroll{position:relative}main{position:relative}[data-theme=dark] .find-panel,[data-theme=dark] .find-input{background:#28282a;color:#eee;border-color:#444}
+.find-panel {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  width: 404px;
+  max-width: calc(100% - 32px);
+  z-index: 35;
+  background: var(--surface-card, #fff);
+  border: 0;
+  border-radius: var(--surface-radius, 16px);
+  box-shadow: var(--surface-shadow-floating);
+  color: var(--text, #292929);
+}
+.find-tabs {
+  height: 44px;
+  padding: 0 20px;
+  display: flex;
+  gap: 24px;
+  border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+  position: relative;
+}
+.find-tabs > button {
+  padding: 0;
+  font-size: 15px;
+  border-radius: 0;
+  position: relative;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: var(--muted, #8e8e93);
+}
+.find-tabs > button[aria-selected=true] {
+  color: var(--accent, #3370ff);
+  font-weight: 600;
+}
+.find-tabs > button[aria-selected=true]:after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent, #3370ff);
+  border-radius: 1px;
+}
+.find-tabs > .find-close {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--surface-radius-sm, 10px);
+  background: transparent;
+  border: 0;
+  color: var(--muted, #8e8e93);
+  cursor: pointer;
+}
+.find-tabs > .find-close:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.05));
+  color: var(--text, #1c1c1e);
+}
+.find-body {
+  padding: 16px 20px 20px;
+}
+.find-body label {
+  display: block;
+  font-size: 13px;
+  line-height: 20px;
+  margin-bottom: 6px;
+  color: var(--muted, #6e6e73);
+}
+.find-input {
+  min-height: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--surface-radius-sm, 10px);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-field, #f2f2f7);
+  box-sizing: border-box;
+  cursor: text;
+}
+.find-input:focus-within {
+  box-shadow: 0 0 0 3px var(--surface-focus);
+}
+.find-input input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  background: transparent !important;
+  border: 0 !important;
+  outline: 0 !important;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  padding: 0;
+}
+.find-input span {
+  font-size: 12px;
+  color: var(--muted, #8e8e93);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.find-body .replace-label {
+  margin-top: 14px;
+}
+.find-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.find-actions button {
+  width: 80px;
+  height: 32px;
+  font-size: 13px;
+  border: 0;
+  border-radius: var(--surface-radius-sm, 10px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: var(--surface-field, #f2f2f7);
+  color: var(--text, #1c1c1e);
+  cursor: pointer;
+  font: inherit;
+}
+.find-actions button:hover:not(:disabled) {
+  background: var(--hover, #e5e5ea);
+}
+.find-actions .find-primary {
+  background: var(--accent, #3370ff);
+  color: #fff;
+  font-weight: 500;
+}
+.find-actions .find-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #3370ff) 85%, #000);
+}
+.find-actions button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.find-hit {
+  background: #ffe58f;
+  color: #222;
+}
+.find-current {
+  background: #ffb74d;
+  outline: 1px solid #d98b16;
+}
+.document-scroll {
+  position: relative;
+}
+main {
+  position: relative;
+}

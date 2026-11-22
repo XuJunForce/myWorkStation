@@ -1,11 +1,12 @@
 import type {Node as PMNode} from '@tiptap/pm/model'
 import {readSourceBlocks,sourceBlockIndex,topmostBlockIds,serializeBlocks,type SourceBlock} from './blockMovement'
+import {newCalloutAttrs} from './calloutStyle'
 const lists=['bulletList','orderedList','taskList'],texts=['paragraph','heading',...lists,'codeBlock'],containers=['blockquote','callout']
 // Core::turn_into / wrap_blocks / turn_one (Quiet.md, MIT).
 export function turnSourceBlocks(doc:PMNode,ids:number[],kind:string,codeLanguage='Plain Text'){
  const blocks=readSourceBlocks(doc),keys=topmostBlockIds(blocks,ids),chosen=new Set(keys),schema=doc.type.schema,foldUpdates:Record<string,boolean>={};let serial=-1
  if(!chosen.size||!['paragraph','h1','h2','h3','h4','h5',...lists,'codeBlock',...containers].includes(kind))return null
- const wrapper=(children:SourceBlock[]):SourceBlock=>{const node=schema.nodes[kind].create();return {id:serial--,node,original:node,head:-1,end:-1,kind,children}}
+ const wrapper=(children:SourceBlock[]):SourceBlock=>{const node=schema.nodes[kind].create(kind==='callout'?newCalloutAttrs():null);return {id:serial--,node,original:node,head:-1,end:-1,kind,children}}
  const walk=(siblings:SourceBlock[],parent?:SourceBlock):SourceBlock[]=>{
   if(containers.includes(kind)){const out:SourceBlock[]=[];let run:SourceBlock[]=[];const flush=()=>{if(run.length){out.push(wrapper(run));run=[]}};for(const b of siblings){const pick=chosen.has(b.id)&&parent?.kind!==kind&&!(kind==='blockquote'&&['blockquote','table'].includes(b.kind));if(pick)run.push(b);else{flush();b.children=walk(b.children,b);out.push(b)}}flush();return out}
   const out:SourceBlock[]=[];for(const b of siblings){b.children=walk(b.children,b);if(!chosen.has(b.id)||!texts.includes(b.kind)){out.push(b);continue}

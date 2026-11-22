@@ -22,6 +22,10 @@ export const EquationClipboard=Extension.create<{onError:(message:string)=>void}
   if(plain){event.preventDefault();pasteLiteralText(view,text);return true}
   if(code){if(internal&&selection instanceof BlockSelection)view.dispatch(view.state.tr.setSelection(afterBlocks));return false}
   let slice=internal
+  if(!slice&&!html&&text.includes('|')&&text.includes('\n')){
+   const parsed=new DOMParser().parseFromString(readMarkdown(text),'text/html')
+   if(parsed.body.querySelector('table'))slice=ProseMirrorParser.fromSchema(view.state.schema).parseSlice(parsed.body)
+  }
   if(!slice&&text.includes('$')){const rich=new DOMParser().parseFromString(html,'text/html'),restates=!!html&&!rich.body.querySelector('b,strong,i,em,a,code,pre,table,img,svg,math,[data-type]')&&rich.body.textContent?.trim()===text.trim();if(!html||restates||hasDisplayEquation(text)){const parsed=new DOMParser().parseFromString(readMarkdown(text,!(afterBlocks.empty&&afterBlocks.$from.parent.content.size===0)),'text/html');if(parsed.body.querySelector('[data-type=equation]'))slice=ProseMirrorParser.fromSchema(view.state.schema).parseSlice(parsed.body)}}
   if(!slice)return false;try{const tr=closeHistory(view.state.tr);if(selection instanceof BlockSelection)tr.setSelection(afterBlocks);tr.replaceSelection(slice);event.preventDefault();if(selection instanceof BlockSelection)view.dispatch(view.state.tr.setSelection(afterBlocks));if(view.someProp('handlePaste',handler=>handler(view,event,slice!)))return true;view.dispatch((selection instanceof BlockSelection?closeHistory(view.state.tr).replaceSelection(slice):tr).scrollIntoView().setMeta('paste',true));return true}catch{return false}
  }}}})]

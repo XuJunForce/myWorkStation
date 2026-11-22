@@ -13,7 +13,7 @@ export function MoreMenu({anchor,onClose,children,className=''}:{className?:stri
   return()=>{document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',close)}
  },[onClose])
  return createPortal(<SubmenuContext.Provider value={{active:submenu,setActive:setSubmenu}}><div onMouseMove={e=>{const target=e.target as Element;if(target.closest('button')&&!target.closest('[data-submenu-trigger],[data-submenu-panel]'))setSubmenu(null)}} ref={ref} className={"sidebar-more-menu "+className} role="dialog" aria-label="更多操作" style={{left:anchor.left,top,maxHeight:'calc(100dvh - 20px)'}} onKeyDown={e=>{
-  if(e.key==='Escape'){e.preventDefault();onClose();anchor.trigger.focus()}
-  if((e.key==='ArrowDown'||e.key==='ArrowUp')&&(e.target as Element).tagName!=='SELECT'){e.preventDefault();const buttons=Array.from(ref.current?.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('button,select,a')||[]);const index=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus()}
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();onClose();anchor.trigger.focus()}
+  if((e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Home'||e.key==='End')&&(e.target as Element).tagName!=='SELECT'){e.preventDefault();const buttons=Array.from(ref.current?.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('button,select,a')||[]);const index=buttons.indexOf(document.activeElement as HTMLButtonElement);buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus()}
  }}>{children}</div></SubmenuContext.Provider>,document.body)
 }

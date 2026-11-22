@@ -1,0 +1,3 @@
+- insert:
+    - id: myworkstation-theme
+      name: '@myworkstation/dpsk-theme'

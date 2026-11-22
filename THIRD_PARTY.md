@@ -40,4 +40,32 @@ Quiet.md（s1dashu，MIT）：设计、DocxXML 格式及保存流程参考；`we
 
 块转换：`blockConversion.ts` / `SourceConversion.ts` 对照 Quiet.md `core.rs::turn_into` / `wrap_blocks` / `turn_one` / `lift_out_of_container` / `toggle_turn_into`；`codePreferences.ts` 对照 `view.rs::last_lang` / `set_lang`。原项目 MIT 许可见 `docs/QUIET-MD-LICENSE`。
 
-公式：`Equation.ts` / `EquationEditor.tsx` / `equation.css` / `equationMath.ts` / `equationMarkdown.ts` 参照 Quiet.md `math.rs`、`overlays.rs::equation_editor`、`view.rs` 的公式编辑和 `core/paste.rs` / `core/markdown.rs` 的公式规则。KaTeX 0.19.1 及其打包字体为 MIT，原文许可见 node_modules/katex/LICENSE，并随网页分发于 web/public/licenses/katex-LICENSE.txt；保留 Quiet.md MIT 许可。错误提示的三角图形为本项目绘制，未使用 Nucleo 资源。
+公式：`Equation.ts` / `EquationEditor.tsx` / `equation.css` / `equationMath.ts` / `equationMarkdown.ts` / `EquationClipboard.ts` 参照 Quiet.md `math.rs`、`overlays.rs::equation_editor`、`view.rs` 的公式编辑与复制粘贴和 `core/paste.rs` / `core/markdown.rs` 的公式规则。KaTeX 0.19.1 及其打包字体为 MIT，原文许可见 node_modules/katex/LICENSE，并随网页分发于 web/public/licenses/katex-LICENSE.txt；保留 Quiet.md MIT 许可。错误提示的三角图形为本项目绘制，未使用 Nucleo 资源。
+
+Emoji：`emoji.ts` 的 TSV 字段解析、分类、默认最近项、随机排除项和词首搜索排序参照 Quiet.md `src/editor/emoji.rs`，数据来自其 MIT 授权的 Emoji TSV；保留原项目许可，未引入 Nucleo 图标。
+
+全选：`BlockSelection.ts` 的逐级全选与单元格内容选区参照 Quiet.md `crates/core/src/editor/core.rs::select_all / stop_chain`，绘制规则参照 `src/editor/render.rs::block_tint`；保留原 MIT 许可。
+
+高亮块：`CalloutControls.tsx`、`calloutStyle.ts`、`callout.css` 的容器几何、表情首行对齐及三组配色面板参考 Quiet.md `src/editor/render.rs`、`emoji_picker.rs`、`overlays.rs`；原 MIT 许可见 `docs/QUIET-MD-LICENSE`。
+
+写作编辑器顶栏和文档菜单：`writingEditor.css`、`PageWidthControl.tsx`、`DocumentSubmenu.tsx` 及文档操作逻辑参考 Quiet.md `src/app.rs::page_header`、`src/docmenu.rs` 和 `src/editor/render.rs`。保留原 MIT 许可；网页端使用已有 Lucide 图标，未复制 Nucleo 资源。
+
+图片尺寸操作：`ImageControls.tsx` 的四角手柄几何、水平增量取整、最小 32px 与列宽约束参考 Quiet.md MIT `src/editor/image.rs`。`SourceImage.ts` 基于现有 MIT Tiptap Image 扩展保留原生 img 节点；未引入新增图标资源。
+
+标题与图标布局：`DocumentTitle.tsx` 参考 Quiet.md `src/editor/render.rs::render_item` 的可换行标题文本；图标间距和顶偏移取自 `src/editor/cover.rs::doc_icon_el`。保留原 MIT 许可。
+
+成员页：布局、交互、72 个像素头像图案依据用户指定的 https://app.raft.build/s/cloudagent/members 可见界面实现。原站服务端源码不可访问，本地接口为独立实现。
+Space Grotesk / Space Mono 字体来自该页面的已加载字体资源，使用 SIL Open Font License 1.1，许可证分别随应用分发于 web/public/licenses/space-grotesk-OFL.txt 和 space-mono-OFL.txt。
+
+外接磁盘端口功耗：`scripts/monitor-sensors/SMCPowerReader.swift` 改编自 [WhatPort](https://github.com/darrylmorley/whatport) 的同名文件，MIT，Copyright (c) 2025 Darryl Morley；具体上游提交记录在文件头。完整许可保留于 `scripts/monitor-sensors/WHATPORT-LICENSE`。本地修改使缺失的电压/电流传感器返回不可用，避免误报零功耗。`main.swift` 为本项目实现，按硬盘盒名称找到 HPM 端口，并通过 UUID 对应 SMC 通道，读取端口实际电压 × 电流；范围包括 SSD 与硬盘盒。
+
+## Open WebUI（独立本地服务）
+
+知识问答嵌入用户本机源码编译出的原版 Open WebUI，本次验证版本为 v0.13.3。上游前后端通过独立本机服务运行，没有将其代码复制进工作站构建产物。工作站维护独立的 ASGI 集成脚本，提供本地会话引导、主题同步和 RAG 上下文适配。安装脚本在上游源码目录创建独立 Python 环境并构建原版前端，运行数据保存在工作站 `data/openwebui`。
+
+项目地址：https://github.com/open-webui/open-webui 。适用许可见该仓库的 `LICENSE`、`LICENSE_NOTICE` 和 `LICENSE_HISTORY`；当前版本使用带品牌条款的 Open WebUI License。工作站知识问答界面保留 Open WebUI 名称。Qwen/Ollama 模型由用户独立下载，适用各自模型许可。
+
+
+## Open Terminal（独立本地 CLI 服务）
+
+知识问答通过官方 Open Terminal 提供本机 Codex、Claude Code 等 CLI 的原生会话。本次验证版本为 0.17.17；源码独立位于工作站同级 `open-terminal`，使用独立 Python 环境，未复制其代码到工作站前端构建产物。项目地址：https://github.com/open-webui/open-terminal ，MIT 许可见该仓库 LICENSE。第三方 CLI、账户与模型服务遵循各自许可和使用条款。

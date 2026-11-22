@@ -1,0 +1,187 @@
+"""Adapter tests, run with the Open WebUI venv's Python; no model is loaded."""
+import asyncio
+import base64
+import hashlib
+import hmac
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import time
+import types
+import unittest
+from unittest.mock import AsyncMock, patch
+
+os.environ['MWS_OPENWEBUI_BRIDGE_SECRET'] = 'adapter-test-secret'
+
+async def fake_upstream(scope, receive, send):
+    if scope['type'] != 'http':
+        return
+    if scope['path'].startswith('/api/'):
+        form = json.loads((await receive())['body'])
+        await module.response(send, 200, form)
+    else:
+        await send({'type': 'http.response.start', 'status': 200, 'headers': [(b'content-type', b'text/html'), (b'content-length', b'26')]})
+        await send({'type': 'http.response.body', 'body': b'<html><head></head></html>'})
+
+sys.modules['open_webui.main'] = types.SimpleNamespace(app=fake_upstream)
+spec = importlib.util.spec_from_file_location('workstation_adapter', Path(__file__).with_name('openwebui_app.py'))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+def ticket(expiry=None):
+    payload = {'nonce': str(time.time_ns()), 'exp': expiry or time.time() + 60}
+    encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
+    signature = base64.urlsafe_b64encode(hmac.new(module.SECRET.encode(), encoded.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+    return encoded + '.' + signature
+
+class FakeClient:
+    def __init__(self, **kwargs):pass
+    async def __aenter__(self):return self
+    async def __aexit__(self,*args):pass
+    async def post(self, url, **kwargs):
+        self.response = types.SimpleNamespace(is_success=True)
+        self.response.json = lambda: {'sources': [{'articleId': 'a1', 'title': '原始文章', 'url': '/writing/articles/a1', 'content': '已检索的稳定资料'}]}
+        return self.response
+
+class AdapterTests(unittest.IsolatedAsyncioTestCase):
+    def test_tickets_expire_and_cannot_be_replayed(self):
+        adapter=module.WorkstationApp(fake_upstream)
+        valid=ticket()
+        self.assertTrue(adapter.consume_ticket(valid))
+        self.assertFalse(adapter.consume_ticket(valid))
+        self.assertFalse(adapter.consume_ticket(ticket(time.time()-1)))
+        self.assertFalse(adapter.consume_ticket(valid+'invalid'))
+        self.assertFalse(adapter.consume_ticket(None))
+
+    async def call(self,path,form=None,headers=None):
+        messages=[]
+        body=b'' if form is None else json.dumps(form).encode()
+        async def receive():return {'type':'http.request','body':body,'more_body':False}
+        async def send(message):messages.append(message)
+        scope={'type':'http','method':'POST' if form is not None else 'GET','path':path,'headers':headers or []}
+        await module.WorkstationApp(fake_upstream)(scope,receive,send)
+        return messages
+
+    async def test_native_chat_receives_inline_sources_for_upstream_citations(self):
+        form={'model':'test-model','messages':[{'role':'user','content':'问题'}],'files':[{'id':'user-upload'}],'stream':True}
+        with patch.object(module.httpx,'AsyncClient',FakeClient):
+            messages=await self.call('/api/chat/completions',form,[(b'authorization',b'Bearer test')])
+        rewritten=json.loads(messages[-1]['body'])
+        self.assertTrue(rewritten['stream'])
+        self.assertIs(rewritten['params']['think'],False)
+        self.assertEqual(rewritten['params']['function_calling'],'legacy')
+        self.assertEqual(rewritten['files'][0]['id'],'user-upload')
+        source=rewritten['files'][1]
+        self.assertEqual(source['type'],'text')
+        self.assertEqual(source['context'],'full')
+        self.assertEqual(source['file']['data']['content'],'已检索的稳定资料')
+        self.assertTrue(source['url'].endswith('/writing/articles/a1'))
+
+    async def test_cli_agents_receive_native_instructions_without_fake_upload_ids(self):
+        form={'model':'agent:workstation-local:claude-code:claude-opus-4-6','messages':[{'role':'system','content':'用户原有规则'},{'role':'user','content':'问题'}],'params':{'reasoning_effort':'high'},'files':[{'id':'real-upload','type':'file'}]}
+        with patch.object(module.httpx,'AsyncClient',FakeClient):
+            messages=await self.call('/api/chat/completions',form,[(b'authorization',b'Bearer test')])
+        rewritten=json.loads(messages[-1]['body'])
+        self.assertEqual(rewritten['files'],form['files'])
+        self.assertEqual(rewritten['params'],form['params'])
+        systems=[entry['content'] for entry in rewritten['messages'] if entry['role']=='system']
+        self.assertTrue(any('已检索的稳定资料' in entry and '/writing/articles/a1' in entry for entry in systems))
+        self.assertIn('用户原有规则',systems)
+
+    async def test_saved_chats_retrieve_current_turn_separately_from_messages(self):
+        for model in ('test-model', 'agent:workstation-local:codex:gpt-6.1-sol'):
+            for field in ('user_message', 'parent_message'):
+                with self.subTest(model=model, field=field):
+                    form={'model':model,'messages':[{'role':'system','content':'保留规则'}, {'role':'user','content':'旧问题'}],field:{'role':'user','content':[{'type':'text','text':'介绍美团业务'},{'type':'image_url','image_url':{'url':'example'}}]}}
+                    post=AsyncMock(return_value=types.SimpleNamespace(is_success=True,json=lambda:{'sources':[{'articleId':'a1','title':'美团资料','url':'/writing/articles/a1','content':'美团业务片段'}]}))
+                    with patch.object(module.httpx,'AsyncClient',FakeClient), patch.object(FakeClient,'post',post):
+                        messages=await self.call('/api/chat/completions',form,[(b'authorization',b'Bearer test')])
+                    self.assertEqual(post.await_args.kwargs['json'],{'query':'介绍美团业务'})
+                    rewritten=json.loads(messages[-1]['body'])
+                    self.assertEqual(rewritten[field],form[field])
+                    self.assertIn('保留规则',[m['content'] for m in rewritten['messages'] if m['role']=='system'])
+                    if model.startswith('agent:'):
+                        self.assertTrue(any('美团业务片段' in m['content'] for m in rewritten['messages'] if m['role']=='system'))
+                    else:
+                        self.assertEqual(rewritten['files'][0]['file']['data']['content'],'美团业务片段')
+
+    async def test_saved_chat_with_system_only_messages_still_retrieves(self):
+        form={'model':'agent:workstation-local:codex:gpt-6.1-sol','messages':[{'role':'system','content':'规则'}],'user_message':{'content':'从知识库中检索一下，介绍一下美团的业务'}}
+        with patch.object(module.httpx,'AsyncClient',FakeClient):
+            messages=await self.call('/api/v1/chat/completions',form,[(b'authorization',b'Bearer test')])
+        rewritten=json.loads(messages[-1]['body'])
+        self.assertTrue(any('已检索的稳定资料' in m['content'] for m in rewritten['messages'] if m['role']=='system'))
+
+    async def test_empty_and_failed_retrieval_are_explicit(self):
+        form={'model':'agent:workstation-local:codex:gpt-6.1-sol','user_message':{'content':'美团'}}
+        for success,expected in ((True,'没有命中可用资料'),(False,'检索失败')):
+            with self.subTest(success=success):
+                post=AsyncMock(return_value=types.SimpleNamespace(is_success=success,json=lambda:{'sources':[]}))
+                with patch.object(module.httpx,'AsyncClient',FakeClient), patch.object(FakeClient,'post',post):
+                    messages=await self.call('/api/chat/completions',form,[(b'authorization',b'Bearer test')])
+                rewritten=json.loads(messages[-1]['body'])
+                self.assertIn(expected,rewritten['messages'][0]['content'])
+                self.assertIn('不要自行',rewritten['messages'][0]['content'])
+
+    def test_managed_terminal_connection_preserves_user_connections(self):
+        from openwebui_terminal import managed_connection, merge_connections
+        local=managed_connection('private-secret')
+        self.assertEqual(local['url'],'http://127.0.0.1:47832')
+        self.assertEqual(len(local['key']),64)
+        self.assertNotIn('private-secret',local['key'])
+        custom={'id':'custom','url':'http://127.0.0.1:9999'}
+        self.assertEqual(merge_connections([custom],local),[custom,local])
+        disabled={**local,'enabled':False}
+        self.assertEqual(merge_connections([disabled,custom],local),[disabled,custom])
+
+    async def test_bootstrap_rejects_cross_origin_and_invalid_ticket(self):
+        messages=await self.call('/workstation/session',{'ticket':ticket()},[(b'host',b'127.0.0.1:47831'),(b'origin',b'https://example.com')])
+        self.assertEqual(messages[0]['status'],403)
+        messages=await self.call('/workstation/session',{'ticket':'invalid'})
+        self.assertEqual(messages[0]['status'],403)
+
+    async def test_terminal_shutdown_is_not_public(self):
+        messages=await self.call('/workstation/terminal/stop',{})
+        self.assertEqual(messages[0]['status'],403)
+        messages=await self.call('/workstation/terminal/stop',{},[(b'x-workstation-bridge',module.SECRET.encode())])
+        self.assertEqual(messages[0]['status'],200)
+
+    async def test_original_html_receives_theme_and_citation_assets(self):
+        messages=await self.call('/')
+        self.assertIn(b'<script src="/workstation/bridge.js"></script>',messages[-1]['body'])
+        self.assertIn(b'<head>' + module.THEME_BOOTSTRAP.encode(), messages[-1]['body'])
+        self.assertIn(b'href="/workstation/citations.css"',messages[-1]['body'])
+        self.assertIn(b'src="/workstation/citations.js"',messages[-1]['body'])
+        self.assertLess(module.SESSION_HTML.index(module.THEME_BOOTSTRAP), module.SESSION_HTML.index('</head>'))
+        self.assertEqual(int(dict(messages[0]['headers'])[b'content-length']),len(messages[-1]['body']))
+
+    async def test_citation_assets_use_shared_styles_without_global_control_overrides(self):
+        script=await self.call('/workstation/citations.js')
+        self.assertNotIn(b'__MWS_WORKSTATION_ORIGIN__',script[-1]['body'])
+        styles=await self.call('/workstation/citations.css')
+        self.assertIn(b'.mws-kb-card',styles[-1]['body'])
+        self.assertNotIn(b'fieldset',styles[-1]['body'])
+
+    async def test_cached_upstream_html_is_revalidated_with_current_bridges(self):
+        seen={}
+        async def cached_upstream(scope,receive,send):
+            seen.update(dict(scope['headers']))
+            await send({'type':'http.response.start','status':200,'headers':[(b'content-type',b'text/html'),(b'etag',b'old-bundle'),(b'last-modified',b'yesterday'),(b'cache-control',b'public, max-age=3600')]})
+            await send({'type':'http.response.body','body':b'<html><head></head><body>chat</body></html>'})
+        messages=[]
+        async def receive():return {'type':'http.request','body':b'','more_body':False}
+        async def send(message):messages.append(message)
+        scope={'type':'http','method':'GET','path':'/c/saved-chat','headers':[(b'if-none-match',b'old-bundle'),(b'if-modified-since',b'yesterday'),(b'accept-encoding',b'gzip')]}
+        await module.WorkstationApp(cached_upstream)(scope,receive,send)
+        self.assertNotIn(b'if-none-match',seen)
+        self.assertNotIn(b'if-modified-since',seen)
+        headers=dict(messages[0]['headers'])
+        self.assertEqual(headers[b'cache-control'],b'no-store')
+        self.assertNotIn(b'etag',headers)
+        self.assertNotIn(b'last-modified',headers)
+        self.assertIn(b'/workstation/citations.js',messages[-1]['body'])
+        self.assertIn('/workstation/citations.js',module.BRIDGE_JS)
+
+if __name__=='__main__':unittest.main()
