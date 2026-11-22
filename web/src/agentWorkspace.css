@@ -925,9 +925,8 @@
   display: inline-block;
   padding: 0 5px;
   margin: 0 1px;
-  border-radius: 4px;
+  border-radius: var(--surface-radius-sm);
   background: var(--raft-yellow);
-  border: 1px solid var(--raft-ink);
   font-weight: 700;
   font-size: 12.5px;
 }
@@ -935,7 +934,7 @@
   display: inline-block;
   padding: 0 6px;
   margin: 0 1px;
-  border-radius: 4px;
+  border-radius: var(--surface-radius-sm);
   background: #fbd0e5;
   font-weight: 700;
   font-size: 12.5px;
@@ -3884,13 +3883,11 @@
   color: #f0f0ee;
 }
 [data-theme='dark'] .raft-mention-pill {
-  background: rgba(248, 211, 72, 0.18);
-  border: 1px solid rgba(248, 211, 72, 0.35);
+  background: var(--surface-cover-control);
   color: #fde047;
 }
 [data-theme='dark'] .raft-channel-pill {
-  background: rgba(244, 114, 182, 0.18);
-  border: 1px solid rgba(244, 114, 182, 0.35);
+  background: var(--surface-cover-control);
   color: #f472b6;
 }
 [data-theme='dark'] .aw-task-chip.raft-task-pill {
