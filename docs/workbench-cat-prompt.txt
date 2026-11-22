@@ -1,0 +1,4 @@
+Tool: built-in image_gen
+Transparent background: true
+
+Use case: stylized-concept. Asset type: a small workbench app icon, square avatar. Generate one adorable cat head avatar inspired by the reference cat shown in this conversation: plump round cream-and-silver tabby face, enormous round curious olive-hazel eyes, tiny rosy pink nose, small upright ears, sweet slightly surprised expression. Style: refined soft 3D clay illustration, rounded tactile shapes, subtle soft fur, clean simple silhouette, gentle studio lighting, tasteful Apple-like app aesthetic. Composition: centered front-facing head only, entire ears and cheeks visible, fills 88% of a square image, readable at 32px. Transparent background, no tile, no frame, no border, no text, no accessories, no body, no watermark. Reference image is subject inspiration, not an edit target.
