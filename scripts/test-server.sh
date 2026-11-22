@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TEST_DATA=$(mktemp -d "${TMPDIR:-/tmp}/myworkstation-e2e.XXXXXX")
-trap 'rm -rf "$TEST_DATA"' EXIT
-GO="$(command -v go || true)"
-if [ -z "$GO" ] && [ -x .tools/go/bin/go ]; then GO="$PWD/.tools/go/bin/go"; fi
-if [ -z "$GO" ]; then echo '请安装 Go 1.24+ 后重试。'; exit 1; fi
-mkdir -p work
-"$GO" build -o work/myworkstation-test ./server
-work/myworkstation-test -addr 127.0.0.1:47822 -data "$TEST_DATA" &
+
+: "${MWS_TEST_ARTIFACTS:?请使用 npm run test:e2e 或 npm test 构建并运行隔离测试}"
+TEST_PORT=${MWS_TEST_PORT:-47822}
+TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/myworkstation-e2e.XXXXXX")"
+SERVER_PID=''
+cleanup() {
+  if [ -n "$SERVER_PID" ]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+  rm -rf "$TEST_DATA"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+test -f "$MWS_TEST_ARTIFACTS/dist/index.html"
+"$MWS_TEST_ARTIFACTS/myworkstation-test" -addr "127.0.0.1:$TEST_PORT" -data "$TEST_DATA" \
+  -dist "$MWS_TEST_ARTIFACTS/dist" -agents mock -isolated-test &
 SERVER_PID=$!
-trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -rf "$TEST_DATA"' EXIT
 wait "$SERVER_PID"

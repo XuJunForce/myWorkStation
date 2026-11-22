@@ -5,3 +5,13 @@ data/
 work/
 playwright-report/
 test-results/
+
+# Local tool state and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+.DS_Store
+/.claude/
+/.workbuddy/
+/AGNET.md
