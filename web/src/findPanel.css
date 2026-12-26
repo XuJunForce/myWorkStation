@@ -5,153 +5,90 @@
   width: 404px;
   max-width: calc(100% - 32px);
   z-index: 35;
-  background: var(--surface-card, #fff);
-  border: 0;
-  border-radius: var(--surface-radius, 16px);
-  box-shadow: var(--surface-shadow-floating);
-  color: var(--text, #292929);
+}
+.find-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 0;
 }
 .find-tabs {
-  height: 44px;
-  padding: 0 20px;
-  display: flex;
-  gap: 24px;
-  border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.08));
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--surface-radius-sm);
 }
 .find-tabs > button {
-  padding: 0;
-  font-size: 15px;
-  border-radius: 0;
-  position: relative;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  color: var(--muted, #8e8e93);
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 18px;
 }
-.find-tabs > button[aria-selected=true] {
-  color: var(--accent, #3370ff);
-  font-weight: 600;
-}
-.find-tabs > button[aria-selected=true]:after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--accent, #3370ff);
-  border-radius: 1px;
-}
-.find-tabs > .find-close {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  width: 24px;
-  height: 24px;
+.find-close {
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: var(--surface-radius-sm, 10px);
-  background: transparent;
-  border: 0;
-  color: var(--muted, #8e8e93);
-  cursor: pointer;
-}
-.find-tabs > .find-close:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.05));
-  color: var(--text, #1c1c1e);
+  padding: 0;
+  border-radius: 50%;
 }
 .find-body {
-  padding: 16px 20px 20px;
-}
-.find-body label {
-  display: block;
-  font-size: 13px;
-  line-height: 20px;
-  margin-bottom: 6px;
-  color: var(--muted, #6e6e73);
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 16px;
 }
 .find-input {
-  min-height: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: var(--surface-radius-sm, 10px);
-  padding: 0 12px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--surface-field, #f2f2f7);
+  padding: 0 10px;
   box-sizing: border-box;
   cursor: text;
 }
-.find-input:focus-within {
-  box-shadow: 0 0 0 3px var(--surface-focus);
-}
 .find-input input {
-  width: 0;
   flex: 1;
   min-width: 0;
-  background: transparent !important;
-  border: 0 !important;
-  outline: 0 !important;
-  font: inherit;
-  font-size: 13px;
-  color: inherit;
+  width: 0;
+  border: 0;
+  border-radius: 0;
   padding: 0;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
 }
-.find-input span {
+.find-input [role=status] {
   font-size: 12px;
-  color: var(--muted, #8e8e93);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
 }
-.find-body .replace-label {
-  margin-top: 14px;
-}
 .find-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 20px;
 }
 .find-actions button {
-  width: 80px;
-  height: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-radius: var(--surface-radius-sm);
   font-size: 13px;
+  white-space: nowrap;
+}
+.find-panel button {
   border: 0;
-  border-radius: var(--surface-radius-sm, 10px);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  display: grid;
-  place-items: center;
-  padding: 0;
-  background: var(--surface-field, #f2f2f7);
-  color: var(--text, #1c1c1e);
   cursor: pointer;
-  font: inherit;
 }
-.find-actions button:hover:not(:disabled) {
-  background: var(--hover, #e5e5ea);
-}
-.find-actions .find-primary {
-  background: var(--accent, #3370ff);
-  color: #fff;
-  font-weight: 500;
-}
-.find-actions .find-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent, #3370ff) 85%, #000);
-}
-.find-actions button:disabled {
-  opacity: .4;
+.find-panel button:disabled {
+  opacity: .45;
   cursor: not-allowed;
-}
-.find-hit {
-  background: #ffe58f;
-  color: #222;
-}
-.find-current {
-  background: #ffb74d;
-  outline: 1px solid #d98b16;
 }
 .document-scroll {
   position: relative;

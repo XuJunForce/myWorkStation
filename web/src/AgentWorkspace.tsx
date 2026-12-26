@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type MonitorBoard } from './MonitorView'
 import { AgentMessageMarkdown } from './AgentMessageMarkdown'
 import { ChannelDetails } from './ChannelDetails'
 import { ComputersView } from './ComputersView'
 import { useAgentSync } from './useAgentSync'
-import { Inbox, ShieldCheck, ListTodo, Hash, Lock, Plus, X, MessageSquare, KanbanSquare, ScrollText, CircleAlert, Search, Settings, Bell, Bookmark, Monitor, Users, Activity, ExternalLink, CheckSquare, Paperclip } from 'lucide-react'
-import { agentApi, AgentRequestError, type Agent, type AgentArtifact, type AgentChannel, type AgentMessage, type AgentMutationResult, type AgentRun, type AgentTask, type AgentWorkspace, type AgentSearchMessage } from './agentWorkspaceApi'
+import { Inbox, ShieldCheck, ListTodo, Hash, Lock, Plus, X, MessageSquare, KanbanSquare, ScrollText, CircleAlert, Search, Settings, Bell, Bookmark, Monitor, Users, Activity, ExternalLink, CheckSquare, Paperclip, ListFilter, MessageSquareDot, AtSign, FileCode2, Check, ChevronDown, Pin } from 'lucide-react'
+import { agentApi, AgentRequestError, type Agent, type AgentArtifact, type AgentChannel, type AgentMessage, type AgentMutationResult, type AgentRun, type AgentTask, type AgentWorkspace, type AgentSearchMessage, type CreateAgentTask } from './agentWorkspaceApi'
 import { MembersView } from './MembersView'
 import { STATUS_LABEL, hhmm, dayTime } from './agentWorkspaceLabels'
 import { PixelAvatar, MessageRow, Composer, AgentHistoryControls } from './AgentConversation'
@@ -29,7 +29,7 @@ type Nav =
   | { kind: 'inbox' }
   | { kind: 'approvals' }
   | { kind: 'tasks' }
-  | { kind: 'activity' }
+  | { kind: 'activity'; open?: string; msg?: string }
   | { kind: 'agents'; agentId?: string }
   | { kind: 'computers' }
 
@@ -37,6 +37,56 @@ const LAST_NAV_KEY = 'mws-agent-last-nav'
 const LAST_RAIL_KEY = 'mws-agent-last-rail'
 const LAST_TAB_KEY = 'mws-agent-last-tab'
 const LAST_CHAT_NAV_KEY = 'mws-agent-last-chat-nav'
+const ACTIVITY_WIDTH_KEY = 'mws-agent-activity-width'
+const ACTIVITY_DEFAULT_WIDTH = 380
+
+function parseActivityChannelId(open?: string): string {
+  if (!open) return ''
+  if (open.startsWith('channel:')) return open.slice(8)
+  if (open.startsWith('dm:')) return open
+  return open
+}
+
+function cleanActivitySnippet(content?: string): string {
+  if (!content) return ''
+  return content
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/\|[^\n]+\|/g, ' ')
+    .replace(/[#*`_~>[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function formatActivityDateGroup(dateStr: string): string {
+  const d = new Date(dateStr)
+  if (isNaN(d.getTime())) return '较早'
+  const now = new Date()
+  const isToday = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  if (isToday) return '今天'
+
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const isYesterday = d.getFullYear() === yesterday.getFullYear() && d.getMonth() === yesterday.getMonth() && d.getDate() === yesterday.getDate()
+  if (isYesterday) return '昨天'
+
+  const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+  const dayOfWeek = days[d.getDay()]
+  return `${d.getMonth() + 1}月${d.getDate()}日${dayOfWeek}`
+}
+
+function formatActivityTimeLabel(dateStr: string): string {
+  const d = new Date(dateStr)
+  if (isNaN(d.getTime())) return ''
+  const now = new Date()
+  const diffMs = now.getTime() - d.getTime()
+  const diffMin = Math.floor(diffMs / 60000)
+  const diffHours = Math.floor(diffMin / 60)
+
+  if (diffMin < 1) return '刚刚'
+  if (diffMin < 60) return `${diffMin} 分钟`
+  if (diffHours < 24 && d.getDate() === now.getDate()) return `${diffHours} 小时`
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 
 function parseNav(raw: string | null): Nav | null {
   if (!raw) return null
@@ -54,7 +104,14 @@ function parseNav(raw: string | null): Nav | null {
         if (parsed.kind === 'agents') {
           return { kind: 'agents', agentId: typeof parsed.agentId === 'string' ? parsed.agentId : undefined }
         }
-        if (['saved', 'inbox', 'approvals', 'tasks', 'activity', 'computers'].includes(parsed.kind)) {
+        if (parsed.kind === 'activity') {
+          return {
+            kind: 'activity',
+            open: typeof parsed.open === 'string' ? parsed.open : undefined,
+            msg: typeof parsed.msg === 'string' ? parsed.msg : undefined
+          }
+        }
+        if (['saved', 'inbox', 'approvals', 'tasks', 'computers'].includes(parsed.kind)) {
           return { kind: parsed.kind } as Nav
         }
       }
@@ -67,6 +124,14 @@ function getInitialNav(): Nav {
   if (typeof window === 'undefined') return { kind: 'channel', id: 'general' }
   if (location.pathname.endsWith('/computers')) return { kind: 'computers' }
   if (location.pathname.endsWith('/members')) return { kind: 'agents' }
+  if (location.pathname.endsWith('/activity')) {
+    const q = new URLSearchParams(location.search)
+    return {
+      kind: 'activity',
+      open: q.get('open') || undefined,
+      msg: q.get('msg') || undefined
+    }
+  }
 
   const saved = parseNav(window.localStorage.getItem(LAST_NAV_KEY))
   if (saved) return saved
@@ -77,6 +142,7 @@ function getInitialRail(initialNav: Nav): RailMode {
   if (typeof window === 'undefined') return 'chat'
   if (location.pathname.endsWith('/computers')) return 'computers'
   if (location.pathname.endsWith('/members')) return 'agents'
+  if (location.pathname.endsWith('/activity')) return 'activity'
 
   try {
     const saved = window.localStorage.getItem(LAST_RAIL_KEY)
@@ -132,7 +198,24 @@ export function AgentHubView({
   const [initialNavState] = useState<Nav>(getInitialNav)
   const [rail, setRail] = useState<RailMode>(() => getInitialRail(initialNavState))
   const [nav, setNav] = useState<Nav>(initialNavState)
-  useEffect(()=>{const target=nav.kind==='computers'?'/agents/computers':nav.kind==='agents'?'/agents/members':'/agents';if(location.pathname!==target)history.replaceState(history.state,'',target)},[nav.kind])
+  const activityMode = nav.kind === 'activity'
+  useEffect(() => {
+    let target = '/agents'
+    if (nav.kind === 'computers') {
+      target = '/agents/computers'
+    } else if (nav.kind === 'agents') {
+      target = '/agents/members'
+    } else if (nav.kind === 'activity') {
+      const q = new URLSearchParams()
+      if (nav.open) q.set('open', nav.open)
+      if (nav.msg) q.set('msg', nav.msg)
+      const qs = q.toString()
+      target = `/agents/activity${qs ? `?${qs}` : ''}`
+    }
+    if (location.pathname + location.search !== target) {
+      history.replaceState(history.state, '', target)
+    }
+  }, [nav])
   const [tab, setTab] = useState<'messages' | 'board' | 'files' | 'traces'>(getInitialTab)
 
   useEffect(() => {
@@ -177,7 +260,73 @@ export function AgentHubView({
   const [searchAuthorFilter, setSearchAuthorFilter] = useState('all')
   const [searchTimeFilter, setSearchTimeFilter] = useState<'any' | 'today' | '7d' | '30d'>('any')
   const [searchSort, setSearchSort] = useState<'relevant' | 'recent'>('relevant')
-  const [activityFilter, setActivityFilter] = useState<'all' | 'unread' | 'mentions' | 'approvals' | 'inbox' | 'pinned'>('all')
+
+  // Activity Sidebar State
+  const [activityDoneIds, setActivityDoneIds] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('mws-agent-activity-done')
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
+
+  const toggleActivityDone = (channelId: string) => {
+    setActivityDoneIds(prev => {
+      const next = prev.includes(channelId) ? prev.filter(id => id !== channelId) : [...prev, channelId]
+      try {
+        window.localStorage.setItem('mws-agent-activity-done', JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }
+
+  const [activityFilter, setActivityFilter] = useState<'all' | 'unread' | 'mentions' | 'pinned' | 'saved' | 'artifacts'>('all')
+  const [activityFilterOpen, setActivityFilterOpen] = useState(false)
+  const activityFilterRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (activityFilterRef.current && !activityFilterRef.current.contains(e.target as Node)) {
+        setActivityFilterOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const [activityPanelWidth, setActivityPanelWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(ACTIVITY_WIDTH_KEY))
+      if (Number.isInteger(saved) && saved > 0 && saved <= 540) return saved
+    } catch {
+      // The preferred width can still be used for this session.
+    }
+    return ACTIVITY_DEFAULT_WIDTH
+  })
+  const [activityGridWidth, setActivityGridWidth] = useState<number | null>(null)
+  const [isResizingActivity, setIsResizingActivity] = useState(false)
+  const activityResizeRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  const activitySpace = Math.max(0, (activityGridWidth ?? 1440) - 46)
+  const minActivityWidth = Math.min(260, Math.floor(activitySpace * 0.30))
+  const maxActivityWidth = Math.min(540, Math.floor(activitySpace * 0.45))
+  const visibleActivityWidth = Math.min(maxActivityWidth, Math.max(minActivityWidth, activityPanelWidth))
+
+  const saveActivityWidth = (width: number) => {
+    setActivityPanelWidth(width)
+    try { window.localStorage.setItem(ACTIVITY_WIDTH_KEY, String(width)) } catch {}
+  }
+
+  const resizeActivity = (targetWidth: number) => {
+    const width = Math.round(Math.min(maxActivityWidth, Math.max(minActivityWidth, targetWidth)))
+    if (width !== visibleActivityWidth) saveActivityWidth(width)
+  }
+
+  const endActivityResize = () => {
+    activityResizeRef.current = null
+    setIsResizingActivity(false)
+  }
+
   const [rightPaneWidth, setRightPaneWidth] = useState<number>(() => {
     const saved = typeof window !== 'undefined' ? Number(window.localStorage.getItem('mws-agent-right-pane-width')) : 0
     return Number.isFinite(saved) && saved >= 320 && saved <= 1200 ? saved : 390
@@ -232,9 +381,43 @@ export function AgentHubView({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const activeChannelId = nav.kind === 'channel' ? nav.id : nav.kind === 'dm' ? 'dm:' + nav.agentId : ''
+  const activityOpenChannelId = useMemo(() => {
+    if (nav.kind !== 'activity') return ''
+    if (nav.open) return parseActivityChannelId(nav.open)
+    return ''
+  }, [nav])
+
+  const activeChannelId =
+    nav.kind === 'channel'
+      ? nav.id
+      : nav.kind === 'dm'
+        ? 'dm:' + nav.agentId
+        : nav.kind === 'activity'
+          ? activityOpenChannelId || 'general'
+          : ''
   const [channelCursor, setChannelCursor] = useState<{ channel: string; before?: string; focus?: string }>()
   const [threadCursor, setThreadCursor] = useState<{ thread: string; before?: string; focus?: string }>()
+
+  useEffect(() => {
+    if (nav.kind === 'activity' && nav.msg) {
+      setChannelCursor({ channel: activeChannelId, focus: nav.msg })
+      const targetMsg = nav.msg
+      const scrollToEl = () => {
+        const el = document.querySelector(`[data-msg-id="${targetMsg}"]`) || document.getElementById(`msg-${targetMsg}`) || document.querySelector(`[data-message-id="${targetMsg}"]`)
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          el.classList.add('raft-msg-highlight')
+          setTimeout(() => el.classList.remove('raft-msg-highlight'), 3000)
+          return true
+        }
+        return false
+      }
+      if (!scrollToEl()) {
+        const timer = setTimeout(scrollToEl, 200)
+        return () => clearTimeout(timer)
+      }
+    }
+  }, [nav, activeChannelId])
   const channelBefore = channelCursor?.channel === activeChannelId ? channelCursor.before : undefined
   const channelFocus = channelCursor?.channel === activeChannelId ? channelCursor.focus : undefined
   const threadBefore = threadCursor?.thread === thread ? threadCursor.before : undefined
@@ -250,11 +433,25 @@ export function AgentHubView({
   if (threadFocus) viewParams.set('threadFocus', threadFocus)
   if (tab === 'traces' && activeChannelId) viewParams.set('traces', '1')
   if (profile || (nav.kind === 'agents' && nav.agentId)) viewParams.set('agent', profile || (nav.kind === 'agents' ? nav.agentId || '' : ''))
-  if (!activeChannelId) viewParams.set('mode', nav.kind)
-  if (nav.kind === 'activity') viewParams.set('filter', activityFilter)
+  if (nav.kind === 'activity') {
+    viewParams.set('mode', 'activity')
+    viewParams.set('filter', activityFilter)
+  } else if (!activeChannelId) {
+    viewParams.set('mode', nav.kind)
+  }
 
   const { view, syncError, refresh, synced } = useAgentSync(viewParams.toString(), channelScope, threadScope)
   const { workspace: ws, computer, status, counts } = view
+  const activityGridReady = activityMode && Boolean(ws)
+  useLayoutEffect(() => {
+    const grid = gridRef.current
+    if (!activityGridReady || !grid) return
+    const measure = () => setActivityGridWidth(grid.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [activityGridReady])
   const mutate = async (path: string, body?: unknown, method?: string) => {
     const result = await agentApi(path, body, method)
     refresh()
@@ -276,10 +473,35 @@ export function AgentHubView({
     }
   }
   const stopRun = (id: string) => act(() => agentApi(`/runs/${id}/stop`))
+  const createTask = async (body: CreateAgentTask) => {
+    await agentApi('/tasks', body)
+    refresh()
+  }
 
   const agentById = useMemo(() => new Map((ws?.agents || []).map(a => [a.id, a])), [ws?.agents])
   const channelById = useMemo(() => new Map((ws?.channels || []).map(c => [c.id, c])), [ws?.channels])
   const messageById = useMemo(() => new Map((view.jobs || []).map(m => [m.id, m])), [view.jobs])
+
+  const author = useCallback(
+    (id: string) => {
+      if (id === 'user') return { name: 'TestOwner', color: '#0198a7', handle: 'TestOwner', isAgent: false, runtime: '' }
+      if (id === 'system') return { name: '系统', color: '#8a8f98', handle: 'System', isAgent: false, runtime: '' }
+      if (id === 'inbox') return { name: '收件箱路由', color: '#0ea5e9', handle: 'Router', isAgent: false, runtime: '' }
+      const a = agentById.get(id)
+      return a
+        ? {
+            name: a.name,
+            color: a.color,
+            handle: `${a.model || a.runtime} · ${a.specialty.slice(0, 18)}`,
+            shortHandle: '@' + a.handle,
+            isAgent: true,
+            runtime: a.runtime,
+            status: a.enabled ? a.status : ('stopped' as const)
+          }
+        : { name: ws?.formerAgents?.find(fa => fa.id === id)?.name || id, color: ws?.formerAgents?.find(fa => fa.id === id)?.color || '#8a8f98', handle: ws?.formerAgents?.some(fa => fa.id === id) ? '已删除的 Agent' : '', isAgent: !!ws?.formerAgents?.some(fa => fa.id === id), runtime: '' }
+    },
+    [agentById, ws?.formerAgents]
+  )
   const activeRuns = useMemo(() => {
     const runs: AgentRun[] = []
     for (const job of ws?.pendingJobs || []) {
@@ -297,6 +519,140 @@ export function AgentHubView({
     }
     return byThread
   }, [activeRuns])
+
+  type ActivityItem = {
+    key: string
+    channelId: string
+    openParam: string
+    isDm: boolean
+    dmAgentId?: string
+    title: string
+    avatarColor?: string
+    latestMsg: AgentMessage
+    senderName: string
+    senderAgent?: Agent
+    previewText: string
+    timeLabel: string
+    dateGroup: string
+    timestamp: number
+    unread: boolean
+    done: boolean
+  }
+
+  const activityItems = useMemo<ActivityItem[]>(() => {
+    if (!ws) return []
+    const items: ActivityItem[] = []
+    const allMsgs = ws.messages || []
+
+    // 1. Regular channels
+    for (const c of ws.channels || []) {
+      if (c.archived || c.left || c.isDm || c.id.startsWith('dm:')) continue
+      const cMsgs = allMsgs.filter(m => m.channel === c.id)
+      const latest = cMsgs.length > 0 ? cMsgs[cMsgs.length - 1] : undefined
+      const createdStr = latest?.created || c.created || new Date().toISOString()
+      const ts = Date.parse(createdStr) || Date.now()
+      const authorInfo = latest ? author(latest.author) : null
+      const senderAgent = latest && latest.author !== 'user' && latest.author !== 'system' ? agentById.get(latest.author) : undefined
+      const isDone = activityDoneIds.includes(c.id)
+      const hasUnread = Boolean(cMsgs.some(m => m.taskId || m.kind === 'approval' || m.kind === 'handoff'))
+      const hasMentions = Boolean(cMsgs.some(m => (m.mentions && m.mentions.length > 0) || (typeof m.content === 'string' && m.content.includes('@'))))
+      const hasSaved = Boolean(cMsgs.some(m => m.saved))
+      const hasArtifacts = Boolean((ws.artifacts || []).some(a => a.channel === c.id))
+
+      if (activityFilter === 'unread' && !hasUnread) continue
+      if (activityFilter === 'mentions' && !hasMentions) continue
+      if (activityFilter === 'pinned' && !c.pinned) continue
+      if (activityFilter === 'saved' && !hasSaved) continue
+      if (activityFilter === 'artifacts' && !hasArtifacts) continue
+      if (activityFilter === 'all' && isDone) continue
+
+      items.push({
+        key: `channel-${c.id}`,
+        channelId: c.id,
+        openParam: `channel:${c.id}`,
+        isDm: false,
+        title: c.name,
+        latestMsg: latest || {
+          id: `virtual-${c.id}`,
+          channel: c.id,
+          author: 'system',
+          kind: 'message',
+          content: c.topic || '暂无新消息',
+          created: createdStr
+        },
+        senderName: authorInfo?.name || '系统',
+        senderAgent,
+        previewText: cleanActivitySnippet(latest?.content || c.topic || '暂无新消息'),
+        timeLabel: formatActivityTimeLabel(createdStr),
+        dateGroup: formatActivityDateGroup(createdStr),
+        timestamp: ts,
+        unread: hasUnread,
+        done: isDone
+      })
+    }
+
+    // 2. DM channels / Agents
+    for (const ag of ws.agents || []) {
+      if (ag.archived) continue
+      const dmChannelId = 'dm:' + ag.id
+      const dmMsgs = allMsgs.filter(m => m.channel === dmChannelId)
+      const latest = dmMsgs.length > 0 ? dmMsgs[dmMsgs.length - 1] : undefined
+      const createdStr = latest?.created || ag.created || new Date().toISOString()
+      const ts = Date.parse(createdStr) || Date.now()
+      const authorInfo = latest ? author(latest.author) : null
+      const isDone = activityDoneIds.includes(dmChannelId)
+      const hasUnread = Boolean(dmMsgs.some(m => m.taskId || m.kind === 'approval' || m.kind === 'handoff'))
+      const hasMentions = Boolean(dmMsgs.some(m => (m.mentions && m.mentions.length > 0) || (typeof m.content === 'string' && m.content.includes('@'))))
+      const hasSaved = Boolean(dmMsgs.some(m => m.saved))
+      const hasArtifacts = Boolean((ws.artifacts || []).some(a => a.channel === dmChannelId))
+
+      if (activityFilter === 'unread' && !hasUnread) continue
+      if (activityFilter === 'mentions' && !hasMentions) continue
+      if (activityFilter === 'pinned') continue
+      if (activityFilter === 'saved' && !hasSaved) continue
+      if (activityFilter === 'artifacts' && !hasArtifacts) continue
+      if (activityFilter === 'all' && isDone) continue
+
+      items.push({
+        key: `dm-${ag.id}`,
+        channelId: dmChannelId,
+        openParam: `dm:${ag.id}`,
+        isDm: true,
+        dmAgentId: ag.id,
+        title: ag.name,
+        avatarColor: ag.color,
+        latestMsg: latest || {
+          id: `virtual-dm-${ag.id}`,
+          channel: dmChannelId,
+          author: ag.id,
+          kind: 'message',
+          content: ag.specialty || '私信对话',
+          created: createdStr
+        },
+        senderName: authorInfo?.name || ag.name,
+        senderAgent: ag,
+        previewText: cleanActivitySnippet(latest?.content || ag.specialty || '私信对话'),
+        timeLabel: formatActivityTimeLabel(createdStr),
+        dateGroup: formatActivityDateGroup(createdStr),
+        timestamp: ts,
+        unread: hasUnread,
+        done: isDone
+      })
+    }
+
+    items.sort((a, b) => b.timestamp - a.timestamp)
+    return items
+  }, [ws, activityFilter, activityDoneIds, agentById])
+
+  const activityGroups = useMemo(() => {
+    const map = new Map<string, ActivityItem[]>()
+    for (const item of activityItems) {
+      const g = item.dateGroup
+      if (!map.has(g)) map.set(g, [])
+      map.get(g)!.push(item)
+    }
+    return Array.from(map.entries()).map(([label, items]) => ({ label, items }))
+  }, [activityItems])
 
   const channel = useMemo(() => {
     if (!ws) return undefined
@@ -318,8 +674,55 @@ export function AgentHubView({
         }
       }
     }
+    if (nav.kind === 'activity') {
+      const openId = activityOpenChannelId
+      if (openId) {
+        if (openId.startsWith('dm:')) {
+          const aid = openId.slice(3)
+          const existing = ws.channels.find(c => c.id === openId)
+          if (existing) return existing
+          const ag = agentById.get(aid)
+          if (ag) {
+            return {
+              id: openId,
+              name: ag.name,
+              topic: ag.specialty,
+              visibility: 'private' as const,
+              isDm: true,
+              dmAgent: ag.id,
+              members: [ag.id],
+              created: ''
+            }
+          }
+        } else {
+          const found = ws.channels.find(c => c.id === openId)
+          if (found) return found
+        }
+      }
+      if (activityItems.length > 0) {
+        const first = activityItems[0]
+        const found = ws.channels.find(c => c.id === first.channelId)
+        if (found) return found
+        if (first.isDm && first.dmAgentId) {
+          const ag = agentById.get(first.dmAgentId)
+          if (ag) {
+            return {
+              id: first.channelId,
+              name: ag.name,
+              topic: ag.specialty,
+              visibility: 'private' as const,
+              isDm: true,
+              dmAgent: ag.id,
+              members: [ag.id],
+              created: ''
+            }
+          }
+        }
+      }
+      return ws.channels[0]
+    }
     return undefined
-  }, [ws, nav, agentById])
+  }, [ws, nav, agentById, activityOpenChannelId, activityItems])
 
   const reconciledInitialNav = useRef(false)
   useEffect(() => {
@@ -362,7 +765,9 @@ export function AgentHubView({
     lastPage.current = pageKey
     if (changedPage) {
       followMessages.current = !channelBefore && !channelFocus
-      element.scrollTop = channelBefore ? 0 : element.scrollHeight
+      if (!channelFocus) {
+        element.scrollTop = channelBefore ? 0 : element.scrollHeight
+      }
     } else if (followMessages.current) {
       element.scrollTop = element.scrollHeight
     }
@@ -388,12 +793,13 @@ export function AgentHubView({
   }
 
   const openLatestReplies = (root: string) => {
+    setDetailsOpen(false)
+    setActiveArtifactId(null)
     setThreadCursor(undefined)
     setThread(root)
   }
 
   const openThread = (task: Pick<AgentTask, 'channel' | 'thread'>) => {
-    setDetailsOpen(false)
     if (task.channel.startsWith('dm:')) {
       setRail('chat')
       setNav({ kind: 'dm', agentId: task.channel.slice(3) })
@@ -402,10 +808,8 @@ export function AgentHubView({
       setNav({ kind: 'channel', id: task.channel })
     }
     setTab('messages')
-    setActiveArtifactId(null)
     setChannelCursor({ channel: task.channel, focus: task.thread })
-    setThreadCursor(undefined)
-    setThread(task.thread)
+    openLatestReplies(task.thread)
   }
 
   const openMessageInChannel = (m: AgentSearchMessage) => {
@@ -426,24 +830,6 @@ export function AgentHubView({
     if (m.thread || m.hasReplies || previews[m.id]?.count || m.taskId) {
       setThread(m.thread || m.id)
     }
-  }
-
-  const author = (id: string) => {
-    if (id === 'user') return { name: 'TestOwner', color: '#0198a7', handle: 'TestOwner', isAgent: false, runtime: '' }
-    if (id === 'system') return { name: '系统', color: '#8a8f98', handle: 'System', isAgent: false, runtime: '' }
-    if (id === 'inbox') return { name: '收件箱路由', color: '#0ea5e9', handle: 'Router', isAgent: false, runtime: '' }
-    const a = agentById.get(id)
-    return a
-      ? {
-          name: a.name,
-          color: a.color,
-          handle: `${a.model || a.runtime} · ${a.specialty.slice(0, 18)}`,
-          shortHandle: '@' + a.handle,
-          isAgent: true,
-          runtime: a.runtime,
-          status: a.enabled ? a.status : ('stopped' as const)
-        }
-      : { name: ws?.formerAgents?.find(a => a.id === id)?.name || id, color: ws?.formerAgents?.find(a => a.id === id)?.color || '#8a8f98', handle: ws?.formerAgents?.some(a => a.id === id) ? '已删除的 Agent' : '', isAgent: !!ws?.formerAgents?.some(a => a.id === id), runtime: '' }
   }
 
   if (!ws) {
@@ -531,8 +917,11 @@ export function AgentHubView({
 
       <div
         ref={gridRef}
-        className={`raft-workspace-grid ${hasRightPane ? 'with-thread' : ''} ${sidebar ? '' : 'sidebar-collapsed'} ${isResizingPane ? 'is-resizing-pane' : ''}`}
-        style={hasRightPane ? ({ '--raft-right-pane-width': `${rightPaneWidth}px` } as React.CSSProperties) : undefined}
+        className={`raft-workspace-grid ${hasRightPane ? 'with-thread' : ''} ${activityMode ? 'activity-mode' : sidebar ? '' : 'sidebar-collapsed'} ${isResizingPane || isResizingActivity ? 'is-resizing-pane' : ''}`}
+        style={{
+          '--raft-activity-width': activityMode ? `${visibleActivityWidth}px` : undefined,
+          '--raft-right-pane-width': hasRightPane ? `${rightPaneWidth}px` : undefined,
+        } as React.CSSProperties}
       >
         {/* 1:1 Left Icon Rail (Raft Yellow) */}
         <nav className="raft-icon-rail" aria-label="Raft 主模式栏">
@@ -555,11 +944,12 @@ export function AgentHubView({
             <button
               type="button"
               data-testid="left-rail-tab-activity"
-              className={`raft-rail-icon ${rail === 'activity' || nav.kind === 'inbox' || nav.kind === 'approvals' ? 'active' : ''}`}
+              className={`raft-rail-icon ${rail === 'activity' || nav.kind === 'activity' || nav.kind === 'inbox' || nav.kind === 'approvals' ? 'active' : ''}`}
               title="动态与收件箱 (Activity & Inbox)"
               onClick={() => {
                 setRail('activity')
-                setNav({ kind: 'activity' })
+                const firstOpen = activityItems[0]?.openParam || (ws?.channels[0]?.id ? 'channel:' + ws.channels[0].id : undefined)
+                setNav({ kind: 'activity', open: firstOpen })
               }}
             >
               <Activity size={18} />
@@ -616,8 +1006,245 @@ export function AgentHubView({
           </div>
         </nav>
 
-        {/* 1:1 Secondary Cream Sidebar */}
-        <aside className="aw-rail raft-sidebar" aria-label="Agent 工作区导航">
+        {/* 1:1 Secondary Sidebar: Activity Column when in activity mode, else Cream Sidebar */}
+        {activityMode ? (
+          <aside
+            className="raft-activity-sidebar"
+            aria-label="动态列表"
+            id="raft-activity-sidebar"
+            data-testid="activity-sidebar"
+          >
+            <div className="raft-activity-sidebar-inner">
+              <div
+                className="raft-activity-sidebar-header"
+                title="双击跳转到下一条未读项"
+                onDoubleClick={() => {
+                  if (activityItems.length > 0) {
+                    const nextIdx =
+                      (activityItems.findIndex(
+                        i => i.openParam === nav.open || i.channelId === activeChannelId
+                      ) +
+                        1) %
+                      activityItems.length
+                    const next = activityItems[nextIdx]
+                    if (next) setNav({ kind: 'activity', open: next.openParam, msg: next.latestMsg.id })
+                  }
+                }}
+              >
+                <div className="raft-activity-header-titles">
+                  <h2>动态</h2>
+                  <p>
+                    <span className="font-mono">{activityItems.length}</span> 条进行中 · <span className="font-mono">{pending.length + newInboxCount}</span> 条未读
+                  </p>
+                </div>
+              </div>
+
+              <div className="raft-activity-filter-bar">
+                <div className="raft-activity-filter-wrap" ref={activityFilterRef}>
+                  <button
+                    type="button"
+                    data-slot="picker-trigger-button"
+                    data-testid="activity-filter-trigger"
+                    className={`raft-activity-filter-btn ${activityFilter !== 'all' ? 'has-value' : ''} ${activityFilterOpen ? 'open' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={activityFilterOpen}
+                    onClick={() => setActivityFilterOpen(v => !v)}
+                  >
+                    <ListFilter size={14} />
+                    <span>
+                      {activityFilter === 'all'
+                        ? '筛选'
+                        : activityFilter === 'unread'
+                          ? '未读'
+                          : activityFilter === 'mentions'
+                            ? '提及'
+                            : activityFilter === 'pinned'
+                              ? '已置顶'
+                              : activityFilter === 'saved'
+                                ? '已保存'
+                                : 'Artifacts'}
+                    </span>
+                    <ChevronDown size={14} className="raft-picker-chevron" />
+                  </button>
+
+                  {activityFilterOpen && (
+                    <div
+                      role="menu"
+                      data-slot="dropdown-menu-content"
+                      data-testid="activity-filter-menu"
+                      className="raft-activity-filter-menu"
+                    >
+                      <div role="group" data-slot="dropdown-menu-radio-group">
+                        {(
+                          [
+                            { id: 'all', label: '全部', icon: <Inbox size={16} /> },
+                            { id: 'unread', label: '未读', icon: <MessageSquareDot size={16} /> },
+                            { id: 'mentions', label: '提及', icon: <AtSign size={16} /> },
+                            { id: 'sep' },
+                            { id: 'pinned', label: '已置顶', icon: <Pin size={16} /> },
+                            { id: 'saved', label: '已保存', icon: <Bookmark size={16} /> },
+                            { id: 'artifacts', label: 'Artifacts', icon: <FileCode2 size={16} /> }
+                          ] as const
+                        ).map((opt, idx) => {
+                          if ('id' in opt && opt.id === 'sep') {
+                            return <div key={`sep-${idx}`} className="raft-menu-separator" role="separator" />
+                          }
+                          const isSel = activityFilter === opt.id
+                          return (
+                            <div
+                              key={opt.id}
+                              role="menuitemradio"
+                              aria-checked={isSel}
+                              tabIndex={0}
+                              className={`raft-menu-item ${isSel ? 'selected' : ''}`}
+                              onClick={() => {
+                                setActivityFilter(opt.id as any)
+                                setActivityFilterOpen(false)
+                              }}
+                            >
+                              <span className="raft-menu-item-icon">{opt.icon}</span>
+                              <span className="raft-menu-item-label">{opt.label}</span>
+                              {isSel && <Check size={14} className="raft-menu-check" />}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="raft-activity-list-viewport">
+                <div className="raft-activity-list-content">
+                  {activityGroups.length === 0 ? (
+                    <div className="raft-activity-empty" data-slot="empty-state">
+                      <p>暂无动态</p>
+                    </div>
+                  ) : (
+                    activityGroups.map(group => (
+                      <div key={group.label} className="raft-activity-date-group">
+                        <h3 className="raft-activity-date-heading">{group.label}</h3>
+                        {group.items.map(item => {
+                          const isActive = item.openParam === nav.open || item.channelId === activeChannelId
+                          return (
+                            <div
+                              key={item.key}
+                              data-slot="inbox-item"
+                              data-active={isActive ? 'true' : undefined}
+                              data-testid={`activity-item-${item.channelId}`}
+                              className={`list-cell raft-inbox-item ${isActive ? 'active' : ''}`}
+                              onClick={() => {
+                                setNav({ kind: 'activity', open: item.openParam, msg: item.latestMsg?.id })
+                              }}
+                            >
+                              <div data-slot="inbox-item-leading" className="raft-inbox-item-leading">
+                                {item.isDm ? (
+                                  <PixelAvatar color={item.avatarColor || '#4f6bed'} name={item.title} isAgent small />
+                                ) : (
+                                  <div className="raft-inbox-icon-tile">
+                                    <Hash size={16} />
+                                  </div>
+                                )}
+                              </div>
+                              <div data-slot="inbox-item-content" className="raft-inbox-item-content">
+                                <div data-slot="inbox-item-header" className="raft-inbox-item-header">
+                                  <span data-slot="inbox-item-title" className="raft-inbox-item-title">
+                                    {item.title}
+                                  </span>
+                                </div>
+                                <div data-slot="inbox-item-line" className="raft-inbox-item-line">
+                                  <p data-slot="inbox-item-body" className="raft-inbox-item-body">
+                                    {!item.isDm && (
+                                      <>
+                                        <span className="raft-inbox-sender-avatar">
+                                          <PixelAvatar
+                                            color={item.senderAgent?.color || '#e8a33d'}
+                                            name={item.senderName}
+                                            handle={item.senderAgent?.handle}
+                                            isAgent={item.latestMsg.author !== 'user'}
+                                            small
+                                          />
+                                        </span>
+                                        <span data-slot="inbox-item-sender" className="raft-inbox-item-sender">
+                                          {item.senderName}:{' '}
+                                        </span>
+                                      </>
+                                    )}
+                                    <span className="raft-inbox-preview-text">{item.previewText}</span>
+                                  </p>
+                                </div>
+                              </div>
+                              <div data-slot="inbox-item-actions" className="raft-inbox-item-actions">
+                                <span data-slot="inbox-item-timestamp" className="raft-inbox-item-timestamp">
+                                  {item.timeLabel}
+                                </span>
+                                <button
+                                  type="button"
+                                  data-slot="button"
+                                  className="raft-inbox-done-btn"
+                                  aria-label={`将 ${item.isDm ? '@' + item.title : '#' + item.title} 标记为完成`}
+                                  title={`将 ${item.isDm ? '@' + item.title : '#' + item.title} 标记为完成`}
+                                  onClick={e => {
+                                    e.stopPropagation()
+                                    toggleActivityDone(item.channelId)
+                                  }}
+                                >
+                                  <Check size={16} aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+            <div
+              role="separator"
+              aria-label="调整列表宽度"
+              aria-orientation="vertical"
+              aria-controls="raft-activity-sidebar"
+              aria-valuemin={minActivityWidth}
+              aria-valuemax={maxActivityWidth}
+              aria-valuenow={visibleActivityWidth}
+              tabIndex={0}
+              className={`raft-activity-resizer ${isResizingActivity ? 'is-dragging' : ''}`}
+              onDoubleClick={() => saveActivityWidth(ACTIVITY_DEFAULT_WIDTH)}
+              onPointerDown={e => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                activityResizeRef.current = { pointerId: e.pointerId, startX: e.clientX, startWidth: visibleActivityWidth }
+                setIsResizingActivity(true)
+              }}
+              onPointerMove={e => {
+                const drag = activityResizeRef.current
+                if (!drag || drag.pointerId !== e.pointerId) return
+                resizeActivity(drag.startWidth + e.clientX - drag.startX)
+              }}
+              onPointerUp={e => {
+                if (activityResizeRef.current?.pointerId === e.pointerId) endActivityResize()
+              }}
+              onLostPointerCapture={endActivityResize}
+              onKeyDown={e => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  const step = e.shiftKey ? 48 : 20
+                  resizeActivity(visibleActivityWidth + (e.key === 'ArrowLeft' ? -step : step))
+                } else if (e.key === 'Home') {
+                  e.preventDefault()
+                  resizeActivity(minActivityWidth)
+                } else if (e.key === 'End') {
+                  e.preventDefault()
+                  resizeActivity(maxActivityWidth)
+                }
+              }}
+            />
+          </aside>
+        ) : (
+          <aside className="aw-rail raft-sidebar" aria-label="Agent 工作区导航">
           {/* Quick Triage & Governance Links (always accessible & E2E compatible) */}
           <div className="raft-sidebar-top-links">
             <button
@@ -815,10 +1442,11 @@ export function AgentHubView({
             )
           })}
         </aside>
+        )}
 
         {/* 1:1 Main Content Surface */}
         <section className={"aw-main raft-paper " + (channel?.collapseLong ? "collapse-long-messages" : "")}>
-          {(nav.kind === 'channel' || nav.kind === 'dm') && channel && (
+          {(nav.kind === 'channel' || nav.kind === 'dm' || nav.kind === 'activity') && channel && (
             <>
               <div className="aw-channel-head raft-panel-header">
                 <div className="raft-channel-title-group">
@@ -871,6 +1499,24 @@ export function AgentHubView({
                     }}
                   >
                     <Search size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`raft-tool-btn ${tab === 'board' ? 'active' : ''}`}
+                    title="频道任务看板"
+                    aria-label="频道任务看板"
+                    onClick={() => setTab(tab === 'board' ? 'messages' : 'board')}
+                  >
+                    <CheckSquare size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`raft-tool-btn ${tab === 'files' ? 'active' : ''}`}
+                    title="频道文件与 Artifacts"
+                    aria-label="频道文件与 Artifacts"
+                    onClick={() => setTab(tab === 'files' ? 'messages' : 'files')}
+                  >
+                    <Paperclip size={18} />
                   </button>
                   {!channel.isDm && (
                     <button
@@ -1080,7 +1726,13 @@ export function AgentHubView({
                                     const ra = author(r.author)
                                     const ag = agentById.get(r.author)
                                     return (
-                                      <div key={r.id} className={`raft-thread-inline-row raft-inline-reply-card ${r.kind}`}>
+                                      <div
+                                        key={r.id}
+                                        id={`msg-${r.id}`}
+                                        data-msg-id={r.id}
+                                        data-message-id={r.id}
+                                        className={`raft-thread-inline-row raft-inline-reply-card ${r.kind}`}
+                                      >
                                         <div className="raft-inline-reply-avatar">
                                           <PixelAvatar color={ra.color} name={ra.name} isAgent={ra.isAgent} status={ra.status} small />
                                         </div>
@@ -1219,15 +1871,21 @@ export function AgentHubView({
 
               {tab === 'board' && (
                 <TaskBoard
+                  key={channel.id}
                   tasks={ws.tasks.filter(t => t.channel === channel.id)}
                   agents={ws.agents}
+                  channels={[channel]}
+                  scopedChannel={channel}
                   runs={activeRuns.filter(({ job }) => job.channel === channel.id)}
                   channelById={channelById}
                   messageById={messageById}
                   reconnecting={Boolean(syncError)}
                   onOpen={openThread}
+                  onOpenRun={openThread}
                   onStop={stopRun}
                   onAct={(tid, body) => act(() => agentApi('/tasks/' + tid, body))}
+                  onCreate={createTask}
+                  author={author}
                 />
               )}
 
@@ -1309,24 +1967,17 @@ export function AgentHubView({
                 messageById={messageById}
                 reconnecting={Boolean(syncError)}
                 onOpen={openThread}
+                onOpenRun={openThread}
                 onStop={stopRun}
                 onAct={(tid, body) => act(() => agentApi('/tasks/' + tid, body))}
+                onCreate={createTask}
+                author={author}
               />
             </>
           )}
 
-          {nav.kind === 'activity' && (
-            <ActivityView
-              ws={ws}
-              newInboxCount={newInboxCount}
-              filter={activityFilter}
-              onFilterChange={setActivityFilter}
-              author={author}
-              onOpenMessage={openMessageInChannel}
-              onOpenTask={openThread}
-              onSwitchInbox={() => setNav({ kind: 'inbox' })}
-              onSwitchApprovals={() => setNav({ kind: 'approvals' })}
-            />
+          {nav.kind === 'activity' && !channel && (
+            <div className="aw-empty" role="status">请在左侧动态列表中选择一个对话项。</div>
           )}
 
           {nav.kind === 'inbox' && (

@@ -30,7 +30,9 @@ def merge_connections(existing, managed):
 class LocalTerminal:
     def __init__(self, secret, state_file):
         self.connection = managed_connection(secret)
-        self.root = Path(state_file).parent / 'open-terminal'
+        self.state_file = Path(state_file)
+        self.root = self.state_file.parent / 'open-terminal'
+        self.workspace = self.root / 'workspace'
         default_repo = Path(__file__).resolve().parents[2] / 'open-terminal'
         repo = Path(os.environ.get('MWS_OPEN_TERMINAL_REPO', str(default_repo)))
         self.executable = repo / '.venv/bin/open-terminal'
@@ -50,7 +52,7 @@ class LocalTerminal:
             if not self.executable.is_file():
                 log.warning('Open Terminal is not installed; run scripts/setup-openwebui.sh')
                 return False
-            workspace = self.root / 'workspace'
+            workspace = self.workspace
             workspace.mkdir(parents=True, mode=0o700, exist_ok=True)
             env = dict(os.environ)
             # Credentials for provider CLIs stay in their own native configuration.
@@ -64,6 +66,8 @@ class LocalTerminal:
                        OPEN_TERMINAL_START_DIR=str(workspace), OPEN_TERMINAL_FILE_BROWSER_ROOT=str(workspace),
                        OPEN_TERMINAL_LOG_DIR=str(self.root / 'logs'))
             env['PATH'] = os.pathsep.join([str(Path.home()/'.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', env.get('PATH', '')])
+            env['MWS_KNOWLEDGE_CODEX_BINARY'] = env.get('OPEN_TERMINAL_CODEX_COMMAND') or 'codex'
+            env['OPEN_TERMINAL_CODEX_COMMAND'] = str(Path(__file__).resolve().with_name('knowledge-codex.sh'))
             fd = os.open(self.root/'server.log', os.O_CREAT|os.O_WRONLY|os.O_APPEND, 0o600)
             self.log_file = os.fdopen(fd, 'ab', buffering=0)
             try:

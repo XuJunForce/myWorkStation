@@ -6,7 +6,7 @@ import { InlineFolderName } from './InlineFolderName'
 import './sidebarTree.css'
 export type TreeItem={id:string;kind:'note'|'folder';parent:string;title:string;icon?:string;deleted:boolean;order?:number}
 type Props={reveal?:{id:string;token:number}|null;items:TreeItem[];active:string;folder:string;renaming:string|null;onOpen:(item:TreeItem)=>void;onMore:(e:MouseEvent<HTMLButtonElement>,id:string)=>void;onMove:(id:string,parent:string,before:string)=>Promise<void>;onRename:(id:string,title:string)=>Promise<void>;onRenameCancel:()=>void;onError:(message:string)=>void}
-const PITCH=31,INDENT=18,DWELL=450
+const PITCH=31,ROW_HEIGHT=28,INDENT=18,DWELL=450
 const title=(item:TreeItem)=>item.title.trim()||(item.kind==='folder'?'未命名文件夹':'未命名文档')
 type Row={item:TreeItem;depth:number;y:number;lo:number;hi:number}
 type Painted=Row&{x:number;at:number;width:number;alpha:number;glow:number}
@@ -14,16 +14,17 @@ type Fold={h:number;goal:number;from:number;t:number;dur:number;closed:boolean}
 type Drag={id:string;start:number[];at:number[];offset:number[];started:boolean;excluded:Set<string>;index:number;depth:number;initialDepth:number;parent:string;originalDepth:number;originalIndex:number;hover:string;since:number;ghost:Spring;lift:Fade}
 type Decor={rect:number[];alpha:number}
 type StickyHeader={item:TreeItem;depth:number;top:number;width:number}
-type Frame={rows:Painted[];height:number;slot:Decor|null;zone:Decor|null;ghost:{item:TreeItem;rect:number[];lift:number}|null;sticky:StickyHeader[]}
+type Frame={rows:Painted[];height:number;slot:Decor|null;zone:Decor|null;ghost:{item:TreeItem;rect:number[];lift:number}|null;sticky:StickyHeader[];reveal:Painted|null}
+const emptyFrame:Frame={rows:[],height:0,slot:null,zone:null,ghost:null,sticky:[],reveal:null}
 function storedClosed(){try{return new Set<string>(JSON.parse(localStorage.getItem('mws-tree-collapsed')||'[]'))}catch{return new Set<string>()}}
 export function SidebarTree(p:Props){
  const ref=useRef<HTMLDivElement>(null),props=useRef(p);props.current=p
  const revealPending=useRef(''),lastRevealed=useRef(0)
  const closed=useRef(storedClosed()),folds=useRef(new Map<string,Fold>()),springs=useRef(new Map<string,Spring>()),glows=useRef(new Map<string,Fade>())
  const drag=useRef<Drag|null>(null),optimistic=useRef<TreeItem[]|null>(null),baseRows=useRef<Row[]>([]),ignoreClick=useRef(false),frameId=useRef(0),last=useRef(0),alive=useRef(true),settling=useRef(false)
- const previousPaint=useRef<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null,sticky:[]}),closing=useRef<{rows:Painted[];after:string;top:number;h:number;from:number;t:number;dur:number}|null>(null)
+ const previousPaint=useRef(emptyFrame),closing=useRef<{rows:Painted[];after:string;top:number;h:number;from:number;t:number;dur:number}|null>(null)
  const zone=useRef<{s:Spring;a:Fade}|null>(null),slot=useRef<{s:Spring;a:Fade}|null>(null)
- const [paint,setPaint]=useState<Frame>({rows:[],height:0,slot:null,zone:null,ghost:null,sticky:[]})
+ const [paint,setPaint]=useState(emptyFrame)
  const saveClosed=()=>localStorage.setItem('mws-tree-collapsed',JSON.stringify([...closed.current]))
  const compute=(dt:number)=>{
   const element=ref.current;if(!element)return false
@@ -92,8 +93,8 @@ export function SidebarTree(p:Props){
    const candidates=shiftedSpans.filter(s=>s.y<scrollTop&&s.end>scrollTop&&!closed.current.has(s.item.id)).sort((a,b)=>a.depth-b.depth)
    const selected=candidates.length>2?[candidates[0],candidates[candidates.length-1]]:candidates
    selected.forEach((s,i)=>{
-    const baseTop=i*28,remaining=s.end-(scrollTop+(i+1)*28),pushY=remaining<0?remaining:0,top=baseTop+pushY
-    if(top+28>baseTop){stickyHeaders.push({item:s.item,depth:s.depth,top,width})}
+    const baseTop=i*ROW_HEIGHT,remaining=s.end-(scrollTop+(i+1)*ROW_HEIGHT),pushY=remaining<0?remaining:0,top=baseTop+pushY
+    if(top+ROW_HEIGHT>baseTop){stickyHeaders.push({item:s.item,depth:s.depth,top,width})}
    })
   }
   const bounds=element.getBoundingClientRect()
@@ -143,8 +144,8 @@ export function SidebarTree(p:Props){
   let ghost:Frame['ghost']=null
   if(d){d.lift.to=1;d.lift.step(dt);d.ghost.target=[d.at[0]-d.offset[0]+3*d.lift.p,d.at[1]-d.offset[1]+d.lift.p,Math.max(70,width-d.depth*INDENT-6*d.lift.p)];d.ghost.step(dt);const item=all.find(x=>x.id===d.id);if(item)ghost={item,rect:[...d.ghost.p],lift:d.lift.p};moving=true}
   if(closing.current){const c=closing.current,anchorIndex=anchor>=0?anchor:rows.length,top=(anchor>=0?raw[anchor].y:layoutResult.height-c.h)+(d&&d.index<=anchorIndex?PITCH:0);for(const old of c.rows){const at=top+old.at-c.top,cutBottom=Math.max(0,at+28-top-c.h),visible=Math.max(0,Math.min(1,(28-cutBottom)/(PITCH*.7)));painted.push({...old,at,lo:0,hi:cutBottom,alpha:visible*visible*(3-2*visible)})}}
-  const reveal=painted.find(r=>r.item.id===revealPending.current&&r.alpha>.95);if(reveal){if(reveal.at<element.scrollTop)element.scrollTop=reveal.at;else if(reveal.at+PITCH>element.scrollTop+element.clientHeight)element.scrollTop=reveal.at+PITCH-element.clientHeight;revealPending.current=''}
-  const nextFrame={rows:painted,height:layoutResult.height+(d?PITCH:0),zone:zonePaint,slot:slotPaint,ghost,sticky:stickyHeaders};previousPaint.current=nextFrame;setPaint(nextFrame)
+  const reveal=!moving&&revealPending.current?painted.find(r=>r.item.id===revealPending.current&&!r.lo&&!r.hi)??null:null
+  const nextFrame={rows:painted,height:layoutResult.height+(d?PITCH:0),zone:zonePaint,slot:slotPaint,ghost,sticky:stickyHeaders,reveal};previousPaint.current=nextFrame;setPaint(nextFrame)
   return moving
  }
  const schedule=()=>{
@@ -181,12 +182,22 @@ export function SidebarTree(p:Props){
   settling.current=true
   try{await props.current.onMove(d.id,d.parent,before)}catch(e){props.current.onError((e as Error).message)}finally{optimistic.current=null;settling.current=false;schedule()}
  }
- useLayoutEffect(()=>{compute(1/120);schedule()},[p.items,p.active,p.folder,p.renaming])
- useEffect(()=>{
+ useLayoutEffect(()=>{revealPending.current=p.active},[p.active])
+ useLayoutEffect(()=>{
   const requested=!!p.reveal&&p.reveal.token!==lastRevealed.current,show=requested?p.reveal!.id:p.renaming||p.active||p.folder;if(!show)return
   if(requested){lastRevealed.current=p.reveal!.token;closed.current.delete(p.reveal!.id);revealPending.current=p.reveal!.id}
-  let item=p.items.find(x=>x.id===show);const seen=new Set<string>();while(item?.parent&&!seen.has(item.parent)){seen.add(item.parent);closed.current.delete(item.parent);item=p.items.find(x=>x.id===item!.parent)}saveClosed();schedule()
+  let item=p.items.find(x=>x.id===show);const seen=new Set<string>();while(item?.parent&&!seen.has(item.parent)){seen.add(item.parent);closed.current.delete(item.parent);item=p.items.find(x=>x.id===item!.parent)}saveClosed()
  },[p.renaming,p.active,p.folder,p.reveal?.token])
+ useLayoutEffect(()=>{compute(1/120);schedule()},[p.items,p.active,p.folder,p.renaming,p.reveal?.token])
+ useLayoutEffect(()=>{
+  const element=ref.current,row=paint.reveal
+  if(!element?.clientHeight||!row||row.item.id!==revealPending.current)return
+  // The canvas needs its committed height before the browser can scroll to the row.
+  const minTop=row.at+ROW_HEIGHT-element.clientHeight
+  const maxTop=Math.max(minTop,row.at-Math.min(row.depth,2)*ROW_HEIGHT)
+  element.scrollTop=Math.min(maxTop,Math.max(minTop,element.scrollTop))
+  revealPending.current=''
+ },[paint.reveal])
  useEffect(()=>{
   const move=(e:globalThis.PointerEvent)=>{const d=drag.current;if(!d)return;d.at=[e.clientX,e.clientY];if(!d.started&&Math.hypot(e.clientX-d.start[0],e.clientY-d.start[1])>=4){d.started=true;ignoreClick.current=true;
    if(d.excluded.size>1){const shown=previousPaint.current.rows,at=shown.findIndex(r=>r.item.id===d.id),children=shown.filter(r=>d.excluded.has(r.item.id)&&r.item.id!==d.id);if(children.length){const top=Math.min(...children.map(r=>r.at)),h=Math.max(...children.map(r=>r.at+PITCH))-top;closing.current={rows:children,after:shown.slice(at+1).find(r=>!d.excluded.has(r.item.id))?.item.id||'',top,h,from:h,t:0,dur:Math.max(.15,Math.min(.25,.13+.012*Math.min(h,ref.current?.clientHeight||h)/PITCH))*.8}}}

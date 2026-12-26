@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRightLeft, Check, CheckSquare, Clock, Play, ShieldCheck, Square, Terminal, Undo2, X } from 'lucide-react'
+import { ArrowRightLeft, Bell, Check, CheckSquare, Clock, ExternalLink, Pencil, Play, ShieldCheck, Square, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import type { Agent, AgentChannel, AgentMessage, AgentRun, AgentTask, AgentTrace, TaskStatus } from './agentWorkspaceApi'
-import { ACTION_LABEL, STATUS_EN, STATUS_LABEL, hhmm } from './agentWorkspaceLabels'
+import { ACTION_LABEL, STATUS_EN, STATUS_LABEL, dayTime, hhmm } from './agentWorkspaceLabels'
 import { AgentHistoryControls, Composer, MessageRow } from './AgentConversation'
 import { AgentRunCards } from './AgentRunStatus'
+import { TaskDeleteDialog } from './AgentTasks'
 
 export function ThreadPane({
   channel,
@@ -23,6 +24,7 @@ export function ThreadPane({
   traces,
   author,
   onClose,
+  onOpenSource,
   onReply,
   onConvertToTask,
   onTask,
@@ -46,6 +48,7 @@ export function ThreadPane({
   traces: AgentTrace[]
   author: (id: string) => { name: string; color: string; handle: string; isAgent?: boolean; status?: 'idle' | 'working' | 'error' | 'stopped' }
   onClose: () => void
+  onOpenSource?: () => void
   onReply: (c: string, onSuccess: () => void) => Promise<boolean>
   onConvertToTask: () => Promise<boolean>
   onTask: (tid: string, body: unknown) => Promise<boolean>
@@ -56,6 +59,9 @@ export function ThreadPane({
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [showTraces, setShowTraces] = useState(false)
+  const [draft, setDraft] = useState<{ title: string; description: string } | null>(null)
+  const [taskSaving, setTaskSaving] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const paused = task?.status === 'paused'
   const end = useRef<HTMLDivElement>(null)
 
@@ -109,7 +115,51 @@ export function ThreadPane({
       </div>
 
       {task && (
-        <div className={`aw-thread-task raft-thread-task-card ${task.status}`}>
+        <div className={`aw-thread-task raft-thread-task-card ${task.status}${onOpenSource ? ' is-task-details' : ''}`}>
+          {onOpenSource && (
+            <div className="aw-task-detail">
+              {draft ? (
+                <form onSubmit={async event => {
+                  event.preventDefault()
+                  if (!draft.title.trim() || taskSaving) return
+                  setTaskSaving(true)
+                  try {
+                    if (await onTask(task.id, { action: 'edit', ...draft })) setDraft(null)
+                  } finally {
+                    setTaskSaving(false)
+                  }
+                }}>
+                  <label>标题<input aria-label="编辑任务标题" autoFocus maxLength={160} value={draft.title} disabled={taskSaving}
+                    onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
+                  <label>描述<textarea rows={3} aria-label="编辑任务描述" maxLength={20000} value={draft.description} disabled={taskSaving}
+                    onChange={event => setDraft({ ...draft, description: event.target.value })} /></label>
+                  <div>
+                    <button type="button" disabled={taskSaving} onClick={() => setDraft(null)}>取消</button>
+                    <button type="submit" disabled={taskSaving || !draft.title.trim()}>保存编辑</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <h3>{task.title}</h3>
+                  {task.description && task.description !== task.title && <p>{task.description}</p>}
+                </>
+              )}
+              <small>{task.createdBy ? author(task.createdBy).name : '—'} · {dayTime(task.created)}</small>
+              <div className="aw-task-detail-actions">
+                <button type="button" onClick={onOpenSource}><ExternalLink size={13} /> 打开来源消息</button>
+                {!draft && <button type="button" onClick={() => setDraft({ title: task.title, description: task.description === task.title ? '' : task.description })}><Pencil size={13} /> 编辑任务</button>}
+                <button type="button" aria-pressed={Boolean(task.followed)} disabled={taskSaving} onClick={async () => {
+                  setTaskSaving(true)
+                  try {
+                    await onTask(task.id, { action: 'follow', followed: !task.followed })
+                  } finally {
+                    setTaskSaving(false)
+                  }
+                }}><Bell size={13} /> {task.followed ? '取消关注' : '关注任务'}</button>
+                <button type="button" onClick={() => setConfirmDelete(true)}><Trash2 size={13} /> 删除任务</button>
+              </div>
+            </div>
+          )}
           <div className="aw-thread-task-row">
             <span className={`aw-badge ${task.status}`}>
               #{task.number} · {STATUS_LABEL[task.status]} ({STATUS_EN[task.status]})
@@ -218,15 +268,15 @@ export function ThreadPane({
 
           {threadTraces.length > 0 && (
             <div className="raft-thread-trace-toggle">
-              <button type="button" onClick={() => setShowTraces(v => !v)}>
-                <Terminal size={11} /> {showTraces ? '收起执行轨迹' : `查看 ${threadTraces.length} 步 Agent 决策与调用轨迹`}
+              <button type="button" aria-expanded={showTraces} onClick={() => setShowTraces(v => !v)}>
+                <Terminal size={11} /> {showTraces ? '收起历史' : `任务历史 · ${threadTraces.length} 条记录`}
               </button>
               {showTraces && (
                 <div className="raft-mini-traces">
                   {threadTraces.map(tr => (
                     <div key={tr.id} className="raft-mini-trace-row">
                       <b>{ACTION_LABEL[tr.action] || tr.action}</b>
-                      <span>{tr.reason || tr.output}</span>
+                      <span>{dayTime(tr.created)} · {tr.reason || tr.output}</span>
                       {tr.durationMs ? <em>{tr.durationMs}ms</em> : null}
                     </div>
                   ))}
@@ -267,6 +317,9 @@ export function ThreadPane({
         label="线程回复输入框"
         placeholder={paused ? '补充更正，继续任务后生效…' : '继续追问或 @其他 Agent 协作接力…'}
       />}
+      {confirmDelete && task && <TaskDeleteDialog count={1} onClose={() => setConfirmDelete(false)} onDelete={async () => {
+        if (await onTask(task.id, { action: 'delete' })) onClose()
+      }} />}
     </aside>
   )
 }

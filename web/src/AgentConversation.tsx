@@ -85,6 +85,9 @@ export function MessageRow({
 
   return (
     <article
+      id={`msg-${m.id}`}
+      data-msg-id={m.id}
+      data-message-id={m.id}
       data-slot="message-item"
       data-message-item=""
       role="article"

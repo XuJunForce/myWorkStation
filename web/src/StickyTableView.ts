@@ -12,6 +12,9 @@ export class StickyTableView extends TableView{
  update(node:PMNode){const ok=super.update(node);if(ok)this.schedule();return ok}
  private measure(){
   if(!this.dom.isConnected)return
+  const width=this.table.style.width||this.table.style.minWidth
+  const widthChanged=this.dom.style.getPropertyValue('--table-content-width')!==width
+  if(widthChanged)this.dom.style.setProperty('--table-content-width',width)
   const pane=this.dom.closest<HTMLElement>('.document-scroll')
   if(pane!==this.pane){
    if(this.pane)this.observer.unobserve(this.pane)
@@ -39,7 +42,7 @@ export class StickyTableView extends TableView{
   this.table.dataset.stickyHeader=String(eligible)
   this.table.dataset.headerShift=value
   this.table.style.setProperty('--table-header-shift',`${value}px`)
-  if(changed)this.dom.dispatchEvent(new CustomEvent('mws-table-sticky',{bubbles:true}))
+  if(changed||widthChanged)this.dom.dispatchEvent(new CustomEvent('mws-table-sticky',{bubbles:true}))
  }
  destroy(){cancelAnimationFrame(this.frame);this.observer.disconnect();window.removeEventListener('scroll',this.schedule,true);window.removeEventListener('resize',this.schedule)}
 }

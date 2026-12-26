@@ -137,6 +137,7 @@ type AgentTask struct {
 	CreatedBy       string         `json:"createdBy"`
 	Source          string         `json:"source"`
 	RequireApproval bool           `json:"requireApproval"`
+	Followed        bool           `json:"followed,omitempty"`
 	Approval        *AgentApproval `json:"approval,omitempty"`
 	Hops            int            `json:"hops"`
 	Handoffs        []string       `json:"handoffs"`

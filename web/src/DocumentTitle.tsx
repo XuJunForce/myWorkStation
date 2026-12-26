@@ -16,7 +16,7 @@ const emptyHistory=(value:string):TitleHistory=>({value,undo:[],redo:[]})
 const titleSelection=(field:HTMLTextAreaElement):TitleSelection=>[field.selectionStart,field.selectionEnd,field.selectionDirection]
 
 // The source title is text on the page: it wraps with the column instead of scrolling in a field.
-export function DocumentTitle({value,readOnly,onChange,historyRef}:{value:string;readOnly:boolean;onChange:(value:string)=>void;historyRef:Ref<(action:TitleHistoryAction)=>void>}){
+export function DocumentTitle({value,readOnly,onChange,historyRef,onSelectAllDoc}:{value:string;readOnly:boolean;onChange:(value:string)=>void;historyRef:Ref<(action:TitleHistoryAction)=>void>;onSelectAllDoc?:()=>void}){
  const ref=useRef<HTMLTextAreaElement>(null)
  const history=useRef(emptyHistory(value))
 
@@ -80,5 +80,20 @@ export function DocumentTitle({value,readOnly,onChange,historyRef}:{value:string
   document.fonts.addEventListener('loadingdone',fit)
   return()=>{observer.disconnect();theme.disconnect();document.fonts.removeEventListener('loadingdone',fit)}
  },[value])
- return <textarea ref={ref} className="doc-title" aria-label="文档标题" readOnly={readOnly} value={value} rows={1} maxLength={200} placeholder="请输入标题" onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing)event.preventDefault()}} onBlur={()=>{history.current.before=history.current.group=undefined}} onCompositionStart={()=>{history.current.group=undefined}} onChange={changeTitle}/>
+ return <textarea ref={ref} className="doc-title" aria-label="文档标题" readOnly={readOnly} value={value} rows={1} maxLength={200} placeholder="请输入标题" onKeyDown={event=>{
+  if(event.key==='Enter'&&!event.nativeEvent.isComposing)event.preventDefault();
+  const isKeyA=event.key.toLowerCase()==='a'||event.code==='KeyA';
+  if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&isKeyA&&!event.nativeEvent.isComposing){
+   const field=event.currentTarget;
+   if(field.selectionStart===0&&field.selectionEnd===field.value.length){
+    event.preventDefault();
+    event.stopPropagation();
+    onSelectAllDoc?.();
+   }else{
+    event.preventDefault();
+    event.stopPropagation();
+    field.select();
+   }
+  }
+ }} onBlur={()=>{history.current.before=history.current.group=undefined}} onCompositionStart={()=>{history.current.group=undefined}} onChange={changeTitle}/>
 }

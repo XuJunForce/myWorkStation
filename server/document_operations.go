@@ -114,6 +114,10 @@ func (a *App) updateDocumentLocked(idx int, x Item) (Item, int, error) {
 }
 
 func (a *App) saveDocumentLocked(idx int, x Item, restoredFrom int) (Item, int, error) {
+	return a.commitDocumentLocked(idx, x, restoredFrom, nil)
+}
+
+func (a *App) commitDocumentLocked(idx int, x Item, restoredFrom int, op *documentSyncRequest) (Item, int, error) {
 	old := a.state.Items[idx]
 	if x.Revision != old.Revision {
 		return Item{}, 409, errors.New("文档已在其他页面修改。你的草稿已保留，请导出草稿后刷新。")
@@ -190,11 +194,21 @@ func (a *App) saveDocumentLocked(idx int, x Item, restoredFrom int) (Item, int, 
 		if s.History == nil {
 			s.History = make(map[string][]documentVersionSummary)
 		}
-		s.History[x.ID] = append(versions[:len(versions):len(versions)], documentVersionSummary{
+		version := documentVersionSummary{
 			Version: x.Revision, Time: x.Updated, Changes: changes, RestoredFrom: restoredFrom,
-		})
+		}
+		if op != nil {
+			version.EditedAt = op.EditedAt.UTC().Format(time.RFC3339Nano)
+		}
+		s.History[x.ID] = append(versions[:len(versions):len(versions)], version)
 	}
-	if e := a.persist(s); e != nil {
+	var e error
+	if op == nil {
+		e = a.persist(s)
+	} else {
+		e = a.persistWithDocumentOperation(s, x.ID, *op)
+	}
+	if e != nil {
 		return Item{}, 500, errors.New("保存失败: " + e.Error())
 	}
 	if a.vectors != nil && x.Kind == "note" && (old.Title != x.Title || bodyChanged) {

@@ -53,7 +53,15 @@ for (const appearance of ['light', 'dark'] as const) {
     await preview.getByRole('link', { name: '详情' }).click()
     await expect(page).toHaveURL(/#markdown-example$/)
     await expect(thread).toHaveCount(0)
+
+    const settingsButton = page.getByTestId('channel-overflow-trigger')
+    const settings = page.getByTestId('channel-settings-panel')
+    await settingsButton.click()
+    await expect(settings).toBeVisible()
     await page.getByRole('button', { name: /继续追问/ }).click()
+    await expect(settings).toHaveCount(0)
+    await expect(settingsButton).toHaveAttribute('aria-pressed', 'false')
+    await expect(thread).toBeVisible()
 
     const reply = thread.locator('[data-slot="message-item-body"]').filter({ hasText: '工作目录' })
     for (const body of [preview, reply]) {

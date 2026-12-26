@@ -152,8 +152,11 @@ func (h *AgentHub) syncAgentViewLocked(params url.Values, known map[string]strin
 			handle = h.ws.Agents[i].Handle
 		}
 		tid := ""
-		if i := h.taskForThread(thread); thread != "" && i >= 0 {
-			tid = h.ws.Tasks[i].ID
+		if root, ok := history.byID[thread]; ok && root.Channel == channel {
+			tid = root.TaskID
+			if i := h.taskForThread(thread); tid == "" && i >= 0 {
+				tid = h.ws.Tasks[i].ID
+			}
 		}
 		var traces []AgentTrace
 		for _, trace := range h.ws.Traces {
@@ -183,18 +186,32 @@ func addAgentViewMode(h *AgentHub, history *agentHistoryIndex, mode, filter stri
 		add("messages", saved)
 	case "activity":
 		var messages []AgentMessage
+		seenChannels := map[string]bool{}
 		for m := range h.messagesNewestFirst() {
+			if m.Recalled != "" {
+				continue
+			}
 			if filter == "mentions" && len(m.Mentions) == 0 && !strings.Contains(m.Content, "@") {
 				continue
 			}
-			if filter == "pinned" && !m.Pinned && !m.Saved {
+			if filter == "pinned" && !m.Pinned {
 				continue
 			}
-			if filter == "unread" && m.TaskID == "" && m.Kind != "approval" && m.Kind != "handoff" {
+			if filter == "saved" && !m.Saved {
+				continue
+			}
+			if filter == "artifacts" && m.ArtifactID == "" {
+				continue
+			}
+			if filter == "unread" && m.TaskID == "" && m.Kind != "approval" && m.Kind != "handoff" && m.Author == "user" {
 				continue
 			}
 			messages = append(messages, m)
-			if len(messages) == 60 {
+			seenChannels[m.Channel] = true
+			if len(messages) >= 80 && len(seenChannels) >= 12 {
+				break
+			}
+			if len(messages) == 200 {
 				break
 			}
 		}

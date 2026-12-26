@@ -19,3 +19,72 @@ test('source select-all escalates callout and table scopes while reading mode re
  await body.locator('td p').first().click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('ControlOrMeta+a');await expect(body.locator('td:first-child p.source-block-selected')).toHaveCount(2);await expect(body.locator('.tableWrapper.source-block-selected')).toHaveCount(0);await page.keyboard.press('ControlOrMeta+a');await expect(body.locator('.tableWrapper.source-block-selected')).toHaveCount(1)
  await page.getByRole('button',{name:'文档模式',exact:true}).click();await page.getByRole('dialog',{name:'更多操作',exact:true}).getByRole('button',{name:'阅读',exact:false}).click();await body.locator('p').first().click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('ControlOrMeta+a');await expect(body).toHaveAttribute('data-source-selection','blocks');await page.keyboard.press('ControlOrMeta+c');expect(await page.evaluate(()=>navigator.clipboard.readText())).toContain('Cell C');await page.keyboard.press('Backspace');await expect(body).toContainText('Cell C');await expect(body).toHaveAttribute('contenteditable','false')
 })
+test('focusing document frame restricts select-all to document without selecting whole page or catalogue',async({page,request})=>{
+ const h1={type:'heading',attrs:{level:1},content:[{type:'text',text:'岗位核心工作概览'}]}
+ const content={type:'doc',content:[h1,p('正文第一段'),p('正文第二段')]}
+ const item=await(await request.post('/api/items',{data:{kind:'note',title:'算法工程师自查手册',parent:'',content,catalogueOpen:true}})).json()
+ await page.goto('/')
+ await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
+ const body=page.getByRole('textbox',{name:'文档正文',exact:true})
+ const catalogue=page.locator('.document-catalogue')
+ await expect(catalogue).toBeVisible()
+ await expect(catalogue).toHaveCSS('user-select','none')
+
+ if (!(await catalogue.locator('.catalogue-list').isVisible())) {
+  await catalogue.locator('.catalogue-toggle').click()
+ }
+
+ // 1. 点击大纲中的条目，按全选快捷键，不全选整个页面和大纲，而是先选中标题文本，再按一次全选所有块
+ const catItem=catalogue.getByRole('button',{name:'岗位核心工作概览'})
+ await catItem.click()
+ await page.keyboard.press('ControlOrMeta+a')
+ await expect(body).toHaveAttribute('data-source-selection','text')
+ const windowSelection=await page.evaluate(()=>window.getSelection()?.toString()||'')
+ expect(windowSelection).not.toContain('我的文档')
+ await page.keyboard.press('ControlOrMeta+a')
+ await expect(body).toHaveAttribute('data-source-selection','blocks')
+
+ // 2. 点击文档空白背景区域（.document-scroll），按全选快捷键，全选文档内容，不选全页
+ await page.locator('.document-scroll').click({position:{x:20,y:20}})
+ await page.keyboard.press('ControlOrMeta+a')
+ await expect(body).toHaveAttribute('data-source-selection','blocks')
+
+ // 3. 标题输入框：第一次全选标题，第二次全选正文
+ const titleInput=page.getByRole('textbox',{name:'文档标题',exact:true})
+ await titleInput.click()
+ await page.keyboard.press('ControlOrMeta+a')
+ const titleSelected=await titleInput.evaluate(el=>(el as HTMLTextAreaElement).selectionEnd-(el as HTMLTextAreaElement).selectionStart)
+ expect(titleSelected).toBe('算法工程师自查手册'.length)
+ await page.keyboard.press('ControlOrMeta+a')
+ await expect(body).toHaveAttribute('data-source-selection','blocks')
+})
+
+for(const hoverTarget of ['paragraph','callout'] as const){
+ test(`clearing a document saves with the pointer over a ${hoverTarget}`,async({page,request})=>{
+  const heading={type:'heading',attrs:{level:1},content:[{type:'text',text:'正文目录'}]}
+  const content={type:'doc',content:[heading,p('需要删除的正文'),{type:'callout',content:[p('需要删除的高亮块')]}]}
+  const item=await(await request.post('/api/items',{data:{kind:'note',title:'清空正文',parent:'',content,text:'正文目录\n需要删除的正文\n需要删除的高亮块',catalogueOpen:true}})).json()
+  await page.goto('/writing/articles/'+item.id)
+  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
+  const catalogue=page.getByRole('complementary',{name:'文档目录',exact:true})
+  await expect(catalogue.getByRole('button',{name:'正文目录',exact:true})).toBeVisible()
+  await body.locator('h1').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('ControlOrMeta+a')
+  await expect(body).toHaveAttribute('data-source-selection','blocks')
+  await (hoverTarget==='callout'?body.locator('.callout-body p'):body.getByText('需要删除的正文')).hover()
+  const errors:string[]=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.keyboard.press('Backspace')
+  await expect(body).toBeEmpty()
+  expect(errors).toEqual([])
+  await expect(catalogue).toHaveCount(0)
+  await expect.poll(async()=>{
+   const saved=await(await request.get('/api/items/'+item.id)).json()
+   return {title:saved.title,text:saved.text,blocks:saved.content.content.map((block:{type:string})=>block.type)}
+  }).toEqual({title:'清空正文',text:'',blocks:['paragraph']})
+  await page.reload()
+  await expect(body).toBeEmpty()
+  await expect(catalogue).toHaveCount(0)
+ })
+}

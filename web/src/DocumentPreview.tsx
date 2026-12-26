@@ -1,14 +1,116 @@
 import { memo, useMemo } from 'react'
 import { generateHTML, type Extensions, type JSONContent } from '@tiptap/core'
-import { FileText, Pin } from 'lucide-react'
+import { Pin } from 'lucide-react'
 import { safeHTML } from './formats'
 export type HomeItem={topPinned?:boolean;icon?:string;id:string;kind:'note'|'folder';parent:string;title:string;content?:JSONContent;text:string;updated:string;created?:string;order?:number;deleted:boolean;pinned:boolean}
 export const homeTitle=(x:Pick<HomeItem,'title'>)=>x.title.trim()||'未命名文档'
-function bounded(doc:JSONContent){let budget=32;function cut(node:JSONContent,depth=0):JSONContent|null{if(budget--<=0||depth>8)return null;return {...node,text:node.text?.slice(0,600),content:node.content?.map(n=>cut(n,depth+1)).filter((n):n is JSONContent=>!!n)}}return cut(doc)||{type:'doc'}}
+
+// Quiet.md keeps 32 document blocks, including those inside the first six table rows and columns.
+function bounded(doc: JSONContent): JSONContent {
+ let budget = 32
+
+ function blocks(nodes: JSONContent[] = [], depth = 0): JSONContent[] {
+  const result: JSONContent[] = []
+  for (const node of nodes) {
+   if (budget === 0 || depth > 8) break
+   if (node.type === 'bulletList' || node.type === 'orderedList' || node.type === 'taskList') {
+    result.push({...node, content: blocks(node.content, depth)})
+    continue
+   }
+   budget--
+   if (node.type === 'table') {
+    result.push({...node, content: tableRows(node.content, depth + 1)})
+   } else if (node.type === 'listItem' || node.type === 'taskItem' || node.type === 'sourceNest') {
+    const [label, ...nested] = node.content ?? []
+    result.push({...node, content: [...(label ? [clipText(label)] : []), ...blocks(nested, depth + 1)]})
+   } else if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'codeBlock') {
+    result.push(clipText(node))
+   } else {
+    result.push({...node, content: node.content && blocks(node.content, depth + 1)})
+   }
+  }
+  return result
+ }
+
+ function tableRows(rows: JSONContent[] = [], depth: number) {
+  const visible = rows.slice(0, 6)
+  const occupiedUntil = Array<number>(6).fill(0)
+  return visible.map((row, index) => {
+   const cells: JSONContent[] = []
+   let column = 0
+   for (const cell of row.content ?? []) {
+    while (column < 6 && occupiedUntil[column] > index) column++
+    if (column === 6) break
+    const colspan = Math.min(cell.attrs?.colspan || 1, 6 - column)
+    const rowspan = Math.min(cell.attrs?.rowspan || 1, visible.length - index)
+    occupiedUntil.fill(index + rowspan, column, column + colspan)
+    column += colspan
+    const colwidth = cell.attrs?.colwidth?.slice(0, colspan)
+    cells.push({...cell, attrs: {...cell.attrs, colspan, rowspan, colwidth}, content: blocks(cell.content, depth)})
+   }
+   return {...row, content: cells}
+  })
+ }
+
+ return {...doc, content: blocks(doc.content)}
+}
+
+function clipText(block: JSONContent): JSONContent {
+ if (!block.content) return block
+ let remaining = 600
+ const content: JSONContent[] = []
+ for (const inline of block.content) {
+  if (remaining === 0) break
+  if (inline.text === undefined) {
+   remaining--
+   content.push(inline)
+   continue
+  }
+  let text = ''
+  for (const character of inline.text) {
+   text += character
+   if (--remaining === 0) break
+  }
+  if (text) content.push({...inline, text})
+ }
+ return {...block, content}
+}
+
+function previewHTML(doc: JSONContent, extensions: Extensions) {
+ const template = document.createElement('template')
+ template.innerHTML = safeHTML(generateHTML(bounded(doc), extensions))
+ for (const table of template.content.querySelectorAll('table')) {
+  let width = 0
+  for (const col of table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col')) {
+   // Unsized columns use Quiet.md’s document model default, independent of the editor minimum.
+   const columnWidth = parseFloat(col.style.width) || 100
+   col.style.removeProperty('width')
+   col.style.removeProperty('min-width')
+   col.style.setProperty('--preview-column-width', `${columnWidth}px`)
+   width += columnWidth
+  }
+  table.style.removeProperty('width')
+  table.style.removeProperty('min-width')
+  if (width) table.style.setProperty('--preview-table-width', `calc(${width}px * var(--preview-scale))`)
+ }
+ for (const callout of template.content.querySelectorAll<HTMLElement>('.callout-block')) {
+  const border = callout.dataset.calloutBorder
+  if (border && border !== 'none') {
+   const color = /^[a-z]+$/.test(border) ? `var(--border-${border})` : callout.style.borderColor
+   callout.style.setProperty('--preview-callout-border', color)
+  }
+ }
+ for (const img of template.content.querySelectorAll<HTMLImageElement>('img[width]')) {
+  const width = Number(img.getAttribute('width'))
+  if (Number.isFinite(width) && width > 0) img.style.width = `calc(${width}px * var(--preview-scale))`
+ }
+ return template.innerHTML
+}
+
 export const DocumentPreview=memo(function DocumentPreview({item,extensions,pad=18}:{item:HomeItem;extensions:Extensions;pad?:number}){
- const html=useMemo(()=>{try{return safeHTML(generateHTML(bounded(item.content||{type:'doc',content:[{type:'paragraph'}]}),extensions))}catch{return ''}},[item.content,extensions])
+ const html=useMemo(()=>{try{return item.content ? previewHTML(item.content, extensions) : ''}catch{return ''}},[item.content,extensions])
  const blank=!item.title.trim()&&!item.text.trim()&&!item.content?.content?.some(n=>!['paragraph','text'].includes(n.type||'')||n.content?.length)
- return <div className="native-preview" style={{padding:pad}} aria-hidden="true" inert>{blank?<div className="native-blank"><img src="/illus/blank-doc.svg" alt="" width={64} height={64}/><span>空白文档</span></div>:<><div className="native-preview-title">{item.icon&&<span style={{marginRight:4}}>{item.icon}</span>}{item.title}{item.topPinned&&<Pin size={14} className="document-pin-marker"/>}</div><div className="native-preview-body" dangerouslySetInnerHTML={{__html:html}}/></>}</div>
+ return <div className="native-preview" style={{padding:pad}} aria-hidden="true" inert>{blank?<div className="native-blank"><img src="/illus/blank-doc.svg" alt="" width={64} height={64}/><span>空白文档</span></div>:<><div className="native-preview-title">{item.icon&&<span className="native-preview-icon">{item.icon}</span>}<span>{item.title}</span>{item.topPinned&&<Pin size={14} className="document-pin-marker"/>}</div><div className="native-preview-body" dangerouslySetInnerHTML={{__html:html}}/></>}</div>
 })
 export function PaperSketch({seed}:{seed:string}){
  const lines=useMemo(()=>{let n=Array.from(seed).reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,17);return Array.from({length:30},(_,i)=>{n^=n<<13;n^=n>>>17;n^=n<<5;return {width:(i===0?42:30)+((n>>>0)%1000)/1000*(i===0?30:70)+'%'}})},[seed])

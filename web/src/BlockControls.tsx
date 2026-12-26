@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom'
 import {DOMSerializer,type Node as PMNode} from '@tiptap/pm/model'
 import {closeHistory} from '@tiptap/pm/history'
 import type {Editor} from '@tiptap/core'
-import {Type,Heading1,Heading2,Heading3,Heading4,Heading5,List,ListOrdered,SquareCheck,Braces,Quote,PanelTop,GripVertical,Plus,ChevronRight,IndentIncrease,IndentDecrease,AlignLeft,AlignCenter,AlignRight,Palette,Copy,Scissors,Trash2,SquarePlus,Image,Paperclip,SeparatorHorizontal} from 'lucide-react'
+import {Type,Heading1,Heading2,Heading3,Heading4,Heading5,List,ListOrdered,SquareCheck,Braces,Quote,PanelTop,GripVertical,Plus,ChevronRight,IndentIncrease,IndentDecrease,AlignLeft,AlignCenter,AlignRight,Palette,Copy,Scissors,Trash2,SquarePlus,Image,Paperclip,SeparatorHorizontal,Table} from 'lucide-react'
 import {canChangeBlockNesting,changeBlockNesting,logicalBlockPosition,selectBlockTransaction} from './SourceNesting'
 import {requestAddBelow,dismissInsertPanel,requestEmptyInsert} from './SlashMenu'
 import {markdownFromHTML} from './formats'
@@ -35,13 +35,15 @@ export function hitBlockAtPoint(editor:Editor,x:number,y:number):number|null{
  return best
 }
 const kinds:[string,string,ComponentType<{size?:number}>][]=[['paragraph','正文',Type],...[Heading1,Heading2,Heading3,Heading4,Heading5].map((Icon,i)=>['h'+(i+1),['一级标题','二级标题','三级标题','四级标题','五级标题'][i],Icon] as [string,string,ComponentType<{size?:number}>]),['orderedList','有序列表',ListOrdered],['bulletList','无序列表',List],['taskList','任务',SquareCheck],['codeBlock','代码块',Braces],['blockquote','引用',Quote],['callout','高亮块',PanelTop]]
-function iconFor(node:PMNode):ComponentType<{size?:number}>{const head=node.type.name==='sourceNest'?node.firstChild!:node;if(head.type.name==='heading')return [Heading1,Heading2,Heading3,Heading4,Heading5][Math.min(4,head.attrs.level-1)];return kinds.find(k=>k[0]===head.type.name)?.[2]||({listItem:List,taskItem:SquareCheck,image:Image,attachment:Paperclip,horizontalRule:SeparatorHorizontal} as Record<string,ComponentType<{size?:number}>>)[head.type.name]||Type}
+function iconFor(node:PMNode):ComponentType<{size?:number}>{const head=node.type.name==='sourceNest'?node.firstChild!:node;if(head.type.name==='heading')return [Heading1,Heading2,Heading3,Heading4,Heading5][Math.min(4,head.attrs.level-1)];return kinds.find(k=>k[0]===head.type.name)?.[2]||({listItem:List,taskItem:SquareCheck,image:Image,attachment:Paperclip,horizontalRule:SeparatorHorizontal,table:Table} as Record<string,ComponentType<{size?:number}>>)[head.type.name]||Type}
 function turn(editor:Editor,target:Target,kind:string){const blocks=readSourceBlocks(editor.state.doc),entry=sourceBlockIndex(blocks).find(x=>x.block.id===target.pos);if(!entry)return;const callout=entry.block.kind==='callout',ids=callout?entry.block.children.map(b=>b.id):[target.pos],result=callout&&kind==='callout'?unwrapSourceBlocks(editor.state.doc,ids):turnSourceBlocks(editor.state.doc,ids,kind,lastCodeLanguage(editor));if(!result)return;const tr=closeHistory(editor.state.tr).replaceWith(0,editor.state.doc.content.size,result.doc.content),point=result.changed[0]??result.positions.get(target.pos)??target.pos;selectBlockTransaction(tr,Math.min(point,tr.doc.content.size-1));const updates:Record<string,boolean>={...result.foldUpdates};tr.doc.descendants(node=>{if(node.attrs.blockUid)updates[node.attrs.blockUid]=!!node.attrs.folded});editor.view.dispatch(tr.setMeta(foldMutation,{updates,explicit:true}).scrollIntoView());editor.view.focus()
 }
 export function BlockControls({editor}:{editor:Editor}){
  const [target,setTarget]=useState<Target|null>(null),[menu,setMenu]=useState(false),[sub,setSub]=useState<'indent'|'color'|null>(null),[error,setError]=useState(''),portal=useRef<HTMLDivElement>(null),current=useRef<Target|null>(null),open=useRef(false)
  const read=(pos:number):Target|null=>{
-  const {view,state}=editor,node=state.doc.nodeAt(pos),element=view.nodeDOM(pos)
+  const {view,state}=editor
+  if(pos>=state.doc.content.size)return null
+  const node=state.doc.nodeAt(pos),element=view.nodeDOM(pos)
   if(!node||!(element instanceof HTMLElement))return null
   const child=['sourceNest','listItem','taskItem'].includes(node.type.name)?view.nodeDOM(pos+1):null
   const label=child instanceof HTMLElement?child:element

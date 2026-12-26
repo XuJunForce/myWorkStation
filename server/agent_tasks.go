@@ -3,16 +3,136 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"unicode/utf8"
 )
+
+func validateAgentTaskText(w http.ResponseWriter, title, description string) bool {
+	if title == "" || utf8.RuneCountInString(title) > 160 || strings.ContainsAny(title, "\r\n") {
+		fail(w, 400, "任务标题需为一行且在 1 至 160 个字符之间")
+		return false
+	}
+	if utf8.RuneCountInString(description) > 20000 {
+		fail(w, 400, "任务描述不能超过 20000 个字符")
+		return false
+	}
+	return true
+}
+
+func (a *App) agentsCreateTask(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RequestID       string `json:"requestId"`
+		Channel         string `json:"channel"`
+		Title           string `json:"title"`
+		Description     string `json:"description"`
+		Status          string `json:"status"`
+		Assignee        string `json:"assignee"`
+		RequireApproval bool   `json:"requireApproval"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.RequestID != "" && !validID.MatchString(in.RequestID) {
+		fail(w, 400, "任务请求标识无效")
+		return
+	}
+	title, description := strings.TrimSpace(in.Title), strings.TrimSpace(in.Description)
+	if !validateAgentTaskText(w, title, description) {
+		return
+	}
+	status := firstNonEmpty(in.Status, "todo")
+	switch status {
+	case "todo", "in_progress", "paused":
+	default:
+		fail(w, 400, "不支持的初始任务状态")
+		return
+	}
+
+	h := a.agents
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if in.RequestID != "" {
+		if ti := h.taskIdx(in.RequestID); ti >= 0 {
+			task := h.ws.Tasks[ti]
+			if task.Source != "manual" || task.CreatedBy != "user" {
+				fail(w, 409, "任务请求标识已被使用")
+				return
+			}
+			out := h.snapshotLocked(r)
+			out["task"] = task
+			reply(w, 200, out)
+			return
+		}
+		if slices.ContainsFunc(h.ws.Traces, func(trace AgentTrace) bool { return trace.TaskID == in.RequestID && trace.Action == "delete_task" }) {
+			fail(w, 409, "这次请求创建的任务已删除")
+			return
+		}
+	}
+	finish := h.beginMutationLocked(w)
+	if finish == nil {
+		return
+	}
+	defer finish()
+	ci := h.ensureDMChannelLocked(in.Channel)
+	if ci < 0 {
+		fail(w, 404, "频道不存在")
+		return
+	}
+	ch := h.ws.Channels[ci]
+	if ch.Archived || ch.Left {
+		fail(w, 409, "请先取消归档或重新加入频道再创建任务")
+		return
+	}
+	assignee := in.Assignee
+	if assignee != "" && assignee != "user" {
+		if !h.canAccessLocked(assignee, ch.ID) {
+			fail(w, 409, "指定的 Agent 不可用或未加入当前频道")
+			return
+		}
+		assignee = h.ws.Agents[h.agentIdx(assignee)].ID
+	}
+
+	taskID := in.RequestID
+	if taskID == "" {
+		taskID = id()
+	}
+	stamp := now()
+	task := AgentTask{
+		ID: taskID, Number: h.nextTaskNumLocked(), Channel: ch.ID, Title: title,
+		Description: firstNonEmpty(description, title), Status: status, Assignee: assignee,
+		CreatedBy: "user", Source: "manual", RequireApproval: in.RequireApproval,
+		Handoffs: []string{}, Created: stamp, Updated: stamp,
+	}
+	if status == "paused" {
+		task.PausedBy = task.ID
+	}
+	content := title
+	if description != "" {
+		content += "\n\n" + description
+	}
+	root := h.addMessageLocked(AgentMessage{Channel: task.Channel, Author: "user", Content: content, TaskID: task.ID})
+	task.Thread = root.ID
+	h.ws.Tasks = append(h.ws.Tasks, task)
+	h.traceLocked(AgentTrace{TaskID: task.ID, MessageID: root.ID, Channel: task.Channel, Actor: "user", Action: "create_task", Output: fmt.Sprintf("#%d", task.Number)})
+	if !h.persistRequestLocked(w) {
+		return
+	}
+	out := h.snapshotLocked(r)
+	out["task"] = task
+	reply(w, 201, out)
+}
 
 func (a *App) agentsTaskAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Action string `json:"action"` // assign | claim | unclaim | approve | reject | close | reopen | status
-		Agent  string `json:"agent"`
-		Status string `json:"status"`
-		Note   string `json:"note"`
-		NoRun  bool   `json:"noRun"`
+		Action      string `json:"action"`
+		Agent       string `json:"agent"`
+		Status      string `json:"status"`
+		Note        string `json:"note"`
+		NoRun       bool   `json:"noRun"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Followed    bool   `json:"followed"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -27,10 +147,34 @@ func (a *App) agentsTaskAction(w http.ResponseWriter, r *http.Request) {
 	defer finish()
 	ti := h.taskIdx(r.PathValue("id"))
 	if ti < 0 {
+		if in.Action == "delete" {
+			reply(w, 200, h.snapshotLocked(r))
+			return
+		}
 		fail(w, 404, "任务不存在")
 		return
 	}
 	t := &h.ws.Tasks[ti]
+	switch in.Action {
+	case "delete":
+		h.deleteTaskBranchLocked(ti)
+	case "follow":
+		t.Followed = in.Followed
+	case "edit":
+		title, description := strings.TrimSpace(in.Title), strings.TrimSpace(in.Description)
+		if !validateAgentTaskText(w, title, description) {
+			return
+		}
+		t.Title, t.Description = title, firstNonEmpty(description, title)
+		h.touchTask(ti)
+		h.traceLocked(AgentTrace{TaskID: t.ID, Channel: t.Channel, Actor: "user", Action: "edit_task", Output: title})
+	}
+	if in.Action == "delete" || in.Action == "follow" || in.Action == "edit" {
+		if h.persistRequestLocked(w) {
+			reply(w, 200, h.snapshotLocked(r))
+		}
+		return
+	}
 	if root := h.message(t.Thread); root != nil && root.Recalled != "" {
 		fail(w, 409, "任务原消息已撤回，请发送新消息")
 		return
@@ -236,4 +380,23 @@ func (a *App) agentsTaskAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, h.snapshotLocked(r))
+}
+
+func (h *AgentHub) deleteTaskBranchLocked(ti int) {
+	root := h.ws.Tasks[ti]
+	removed := make(map[string]bool)
+	for _, index := range h.taskBranchLocked(ti) {
+		task := &h.ws.Tasks[index]
+		removed[task.ID] = true
+		task.Status = "closed"
+		h.traceLocked(AgentTrace{TaskID: task.ID, Channel: task.Channel, Actor: "user", Action: "delete_task", Output: fmt.Sprintf("#%d", task.Number)})
+	}
+	h.stopJobsLocked(func(job AgentQueuedJob) bool { return removed[job.TaskID] })
+	h.resumeParentLocked(root.ID)
+	h.ws.Tasks = slices.DeleteFunc(h.ws.Tasks, func(task AgentTask) bool { return removed[task.ID] })
+	for message := range h.messagesNewestFirst() {
+		if removed[message.TaskID] {
+			h.editMessageLocked(message.ID).TaskID = ""
+		}
+	}
 }

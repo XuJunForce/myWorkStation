@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState,type ReactNode} from 'react'
+import {createPortal} from 'react-dom'
 import type {Editor} from '@tiptap/core'
 import {TextSelection} from '@tiptap/pm/state'
 
@@ -31,10 +32,10 @@ export function SelectionToolbar({editor,children}:{editor:Editor;children:React
   return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',keyboard,true);editor.off('selectionUpdate',select);editor.off('transaction',update);editor.off('focus',update);editor.off('blur',blur);window.removeEventListener('resize',update);document.removeEventListener('scroll',update,true)}
  },[editor])
 
- return <div ref={ref} className="toolbar writing-selection-toolbar" role="toolbar" aria-label="格式工具栏" hidden={!at} style={at?at:{display:'none',pointerEvents:'none'}} onClick={event=>{if(manual.current&&event.target instanceof Element&&event.target.closest('button')){manual.current=false;dismissed.current=true;setAt(null);editor.view.focus()}}} onKeyDown={event=>{
+ return createPortal(<div ref={ref} className="toolbar writing-selection-toolbar" role="toolbar" aria-label="格式工具栏" hidden={!at} style={at?at:{display:'none',pointerEvents:'none'}} onClick={event=>{if(manual.current&&event.target instanceof Element&&event.target.closest('button')){manual.current=false;dismissed.current=true;setAt(null);editor.view.focus()}}} onKeyDown={event=>{
   if(['ArrowRight','ArrowLeft','Home','End'].includes(event.key)){
    event.preventDefault();const buttons=Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')||[]),index=buttons.indexOf(document.activeElement as HTMLButtonElement)
    buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowLeft'?-1:1)+buttons.length)%buttons.length]?.focus()
   }
- }} onMouseDown={event=>{if(event.target instanceof Element&&event.target.closest('button'))event.preventDefault()}}>{children}</div>
+ }} onMouseDown={event=>{if(event.target instanceof Element&&event.target.closest('button'))event.preventDefault()}}>{children}</div>,document.body)
 }

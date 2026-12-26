@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type CSSProperties,type ComponentType} from 'react'
+import {useEffect,useId,useRef,useState,type CSSProperties,type ComponentType} from 'react'
 import {createPortal} from 'react-dom'
 import type {Editor} from '@tiptap/react'
 import type {Node as PMNode} from '@tiptap/pm/model'
@@ -18,6 +18,15 @@ type Geometry={node:PMNode;pos:number;start:number;map:TableMap;table:HTMLTableE
 type Drop='bg'|'align'|'turn'|'color'|'block'|null
 type BarDrag={cols:boolean;anchor:number;geo:Geometry;mode:'select'}|{cols:boolean;geo:Geometry;mode:'move';a:number;b:number;line:number;from:[number,number];at:[number,number];started:boolean;drop:number|null}
 type Moving={cols:boolean;n:number;at:[number,number];drop:number|null;geo:Geometry}
+type InsertPreview={table:HTMLTableElement;cols:boolean;index:number}
+
+// Pin geometry from Quiet.md's MIT-licensed editor icons (docs/QUIET-MD-LICENSE).
+function TableInsertPin({column}:{column:boolean}){
+ return <svg className="table-insert-pin" viewBox={column?'0 0 22 24':'0 0 24 22'} aria-hidden="true">
+  <path d={column?'M11 24 L5.14 20.31 A11 11 0 1 1 16.86 20.31 Z':'M24 11 L20.31 16.86 A11 11 0 1 1 20.31 5.14 Z'}/>
+  <path className="table-insert-pin-plus" d="M11 6.75v8.5M6.75 11h8.5"/>
+ </svg>
+}
 function dropBoundary(g:Geometry,cols:boolean,a:number,b:number,x:number,y:number,paneRight:number){
  const hot=20,{left,right,top,bottom}=g.rect,n=cols?g.map.width:g.map.height;if(x<left-hot||x>Math.min(right,paneRight)||y<top-hot||y>bottom+hot)return null
  const allowed=(to:number)=>!(to>=a&&to<=b+1)&&tableBoundaryOpen(g.node,cols,to),v=cols?x:y,lo=cols?left:top,hi=cols?right-hot:bottom
@@ -29,6 +38,8 @@ function dropBoundary(g:Geometry,cols:boolean,a:number,b:number,x:number,y:numbe
 const hues=['gray','red','orange','yellow','green','blue','purple']
 export function TableControls({editor}:{editor:Editor}){
  const [blockIndent,setBlockIndent]=useState(false),[geo,setGeo]=useState<Geometry|null>(null),[drop,setDrop]=useState<Drop>(null),[hidden,setHidden]=useState(false),[danger,setDanger]=useState(false),[error,setError]=useState(''),[moving,setMoving]=useState<Moving|null>(null)
+ const [insertPreview,setInsertPreview]=useState<InsertPreview|null>(null)
+ const insertTipId=useId()
  const lastSelection=useRef(editor.state.selection),hovered=useRef<HTMLTableElement|null>(null),barKind=useRef<'rows'|'cols'|null>(null),barDrag=useRef<BarDrag|null>(null),portal=useRef<HTMLDivElement>(null)
  const readGeometry=(table:HTMLTableElement|null):Geometry|null=>{
   if(!table||!editor.view.dom.contains(table))return null
@@ -45,7 +56,7 @@ export function TableControls({editor}:{editor:Editor}){
  }
  const refresh=()=>{if(!editor.isEditable||editor.view.dom.dataset.blockDragging==='true'){setGeo(null);setDrop(null);return}const active=tableAtSelection(editor);let table:HTMLTableElement|null=null;if(active){const el=editor.view.nodeDOM(active.pos) as HTMLElement|null;table=(el?.matches('table')?el:el?.querySelector('table')) as HTMLTableElement|null}const geometry=readGeometry(hovered.current&&editor.view.dom.contains(hovered.current)?hovered.current:table);setGeo(geometry)}
  useEffect(()=>{editor.view.dom.classList.toggle('source-cell-danger',danger);return()=>editor.view.dom.classList.remove('source-cell-danger')},[editor,danger])
- useEffect(()=>{const update=()=>refresh();const transaction=({transaction}:{transaction:{selectionSet:boolean}})=>{if(transaction.selectionSet&&!lastSelection.current.eq(editor.state.selection)){setHidden(false);setDrop(null)}lastSelection.current=editor.state.selection;refresh()};const over=(event:PointerEvent)=>{const el=event.target as Element;if(portal.current?.contains(el))return;hovered.current=el.closest('table') as HTMLTableElement|null;refresh()};const down=(event:PointerEvent)=>{if(!portal.current?.contains(event.target as Node)){setDrop(null);setError('');if(editor.view.dom.contains(event.target as Node))barKind.current=null}};const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){setDrop(null);if(barDrag.current){event.preventDefault();event.stopPropagation();barDrag.current=null;setMoving(null);setHidden(false);refresh()}else setHidden(true)}};editor.on('transaction',transaction);editor.view.dom.addEventListener('mws-block-drag-start',update);editor.view.dom.addEventListener('mws-block-drag-end',update);editor.view.dom.addEventListener('mws-table-sticky',update);editor.on('focus',update);editor.on('blur',update);document.addEventListener('pointerover',over);document.addEventListener('pointerdown',down);document.addEventListener('keydown',key,true);window.addEventListener('scroll',update,true);window.addEventListener('resize',update);const resize=new ResizeObserver(update);resize.observe(editor.view.dom);const mode=new MutationObserver(update);mode.observe(editor.view.dom,{attributes:true,attributeFilter:['contenteditable']});refresh();return()=>{editor.off('transaction',transaction);editor.view.dom.removeEventListener('mws-block-drag-start',update);editor.view.dom.removeEventListener('mws-block-drag-end',update);editor.view.dom.removeEventListener('mws-table-sticky',update);editor.off('focus',update);editor.off('blur',update);document.removeEventListener('pointerover',over);document.removeEventListener('pointerdown',down);document.removeEventListener('keydown',key,true);window.removeEventListener('scroll',update,true);window.removeEventListener('resize',update);resize.disconnect();mode.disconnect()}},[editor])
+ useEffect(()=>{const update=()=>refresh();const transaction=({transaction}:{transaction:{selectionSet:boolean}})=>{if(transaction.selectionSet&&!lastSelection.current.eq(editor.state.selection)){setHidden(false);setDrop(null)}lastSelection.current=editor.state.selection;refresh()};const over=(event:PointerEvent)=>{const el=event.target as Element;if(portal.current?.contains(el))return;hovered.current=el.closest<HTMLTableElement>('table')||el.closest('.tableWrapper')?.querySelector<HTMLTableElement>(':scope > table')||null;refresh()};const down=(event:PointerEvent)=>{if(!portal.current?.contains(event.target as Node)){setDrop(null);setError('');if(editor.view.dom.contains(event.target as Node))barKind.current=null}};const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){setDrop(null);setInsertPreview(null);if(barDrag.current){event.preventDefault();event.stopPropagation();barDrag.current=null;setMoving(null);setHidden(false);refresh()}else setHidden(true)}};editor.on('transaction',transaction);editor.view.dom.addEventListener('mws-block-drag-start',update);editor.view.dom.addEventListener('mws-block-drag-end',update);editor.view.dom.addEventListener('mws-table-sticky',update);editor.on('focus',update);editor.on('blur',update);document.addEventListener('pointerover',over);document.addEventListener('pointerdown',down);document.addEventListener('keydown',key,true);window.addEventListener('scroll',update,true);window.addEventListener('resize',update);const resize=new ResizeObserver(update);resize.observe(editor.view.dom);const mode=new MutationObserver(update);mode.observe(editor.view.dom,{attributes:true,attributeFilter:['contenteditable']});refresh();return()=>{editor.off('transaction',transaction);editor.view.dom.removeEventListener('mws-block-drag-start',update);editor.view.dom.removeEventListener('mws-block-drag-end',update);editor.view.dom.removeEventListener('mws-table-sticky',update);editor.off('focus',update);editor.off('blur',update);document.removeEventListener('pointerover',over);document.removeEventListener('pointerdown',down);document.removeEventListener('keydown',key,true);window.removeEventListener('scroll',update,true);window.removeEventListener('resize',update);resize.disconnect();mode.disconnect()}},[editor])
  const selectBar=(g:Geometry,cols:boolean,anchor:number,head:number)=>{if(!editor.isEditable||editor.state.doc.nodeAt(g.pos)!==g.node)return;const a=cols?g.map.map[anchor]:g.map.map[anchor*g.map.width],b=cols?g.map.map[(g.map.height-1)*g.map.width+head]:g.map.map[head*g.map.width+g.map.width-1];const $a=editor.state.doc.resolve(g.start+a),$b=editor.state.doc.resolve(g.start+b);editor.view.dispatch(editor.state.tr.setSelection(cols?CellSelection.colSelection($a,$b):CellSelection.rowSelection($a,$b)));editor.view.focus();setHidden(false)}
  useEffect(()=>{
   let frame=0,last=0
@@ -65,13 +76,61 @@ export function TableControls({editor}:{editor:Editor}){
  const clipped=!!scroller&&scroller.scrollWidth>scroller.clientWidth
  const clipLeft=Math.max(left,(scrollport?.left??left)-(scroller?.scrollLeft?0:40))
  const clipRight=clipped?Math.min(right,scrollport?.right??right):right
+ const headerShift=Number(geo.table.dataset.headerShift||0)
+ const headerTop=geo.rect.top+headerShift
+ const appendLeft=Math.min(geo.rect.right,clipRight,right-12)
+ const appendTop=Math.max(top+12,headerTop-16)
+ const paneBottom=pane?.bottom??innerHeight
+ const showAppend=geo.rect.right>left&&geo.rect.left<right&&headerTop>=top&&headerTop<paneBottom
+ const barsStyle={
+  left:geo.rect.left,top:geo.rect.top,width:geo.rect.width,height:geo.rect.height,
+  clipPath:`inset(${Math.max(-32,top-geo.rect.top)}px ${Math.max(-12,geo.rect.right-clipRight)}px ${Math.max(-28,geo.rect.bottom-paneBottom)}px ${Math.max(-50,clipLeft-geo.rect.left)}px)`,
+ }
  const width=424+(whole?41:0),rect=range?{left:geo.cols[range.left].left,right:geo.cols[range.right-1].right,top:geo.rows[range.top].top,bottom:geo.rows[range.bottom-1].bottom}:geo.rect
- const x=Math.max(left+12,Math.min((rect.left+rect.right-width)/2,right-width-12)),bottom=range?.top===0?geo.rect.top-22:rect.top-15,y=bottom-42>=top?bottom-42:rect.bottom+15
+ const x=Math.max(left+12,Math.min((rect.left+rect.right-width)/2,right-width-12)),bottom=(range&&rect.top-57>=geo.rect.top)?rect.top-15:geo.rect.top-22,y=bottom-42>=top?bottom-42:rect.bottom+15
  const focusTable=()=>{if(active?.pos!==geo.pos)editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(geo.start+geo.map.map[0]+2))));editor.view.focus()}
  const run=(fn:()=>unknown)=>{if(!editor.isEditable)return;focusTable();editor.view.dispatch(closeHistory(editor.state.tr));fn();setDrop(null);setDanger(false);refresh()}
  const insert=(cols:boolean,index:number)=>{
+  setInsertPreview(null)
   insertTableLine(editor,geo.pos,cols,index)
   setDrop(null);setDanger(false);refresh()
+ }
+ const appendColumn=()=>{
+  insert(true,geo.map.width)
+  if(scroller)scroller.scrollLeft=scroller.scrollWidth
+ }
+ const preview=insertPreview?.table===geo.table?insertPreview:null
+ const previewAppend=preview?.cols&&preview.index===geo.map.width
+ const previewRow=preview&&!preview.cols?geo.rows[preview.index]?.top??geo.rect.bottom:0
+ const previewX=preview?.cols?(previewAppend?appendLeft:geo.cols[preview.index]?.left??geo.rect.right):geo.rect.left-13.5
+ const previewY=preview?.cols?(previewAppend?appendTop:headerTop-16)+2.6:previewRow
+ const guideTop=Math.max(headerTop+1,top),guideBottom=Math.min(geo.rect.bottom,paneBottom)
+ const guideLeft=Math.max(geo.rect.left,scrollport?.left??left,left),guideRight=Math.min(geo.rect.right,clipRight)
+ const previewVisible=preview&&(preview.cols
+  ? guideBottom>guideTop&&previewX>=guideLeft&&previewX<=guideRight&&(!previewAppend||showAppend)
+  : previewRow>=top&&previewRow<=paneBottom&&previewX>=left&&guideRight>guideLeft)
+ const tipCenter=Math.max(28,Math.min(previewX,innerWidth-28))
+ const pinHeight=preview?.cols?24:22
+ const tipBelow=previewY-pinHeight/2<38
+ const tipStyle={
+  left:tipCenter,top:previewY+(tipBelow?1:-1)*(pinHeight/2+8),
+  '--table-tip-arrow':`${28+previewX-tipCenter}px`,
+ } as CSSProperties
+ const insertButton=(cols:boolean,index:number,style:CSSProperties,action:()=>void,append=false)=>{
+  const active=!!previewVisible&&preview.cols===cols&&preview.index===index
+  const show=()=>setInsertPreview({table:geo.table,cols,index})
+  const hide=()=>setInsertPreview(current=>current?.table===geo.table&&current.cols===cols&&current.index===index?null:current)
+  const label=append?'在表格末尾新增列':`在第 ${index+1} ${cols?'列前插入列':'行前插入行'}`
+  return <button key={`${cols?'column':'row'}-${index}`} type="button"
+   className={`table-insert-control ${cols?'table-insert-column':'table-insert-row'}${append?' table-append-column':''}`}
+   aria-label={label} aria-describedby={active?insertTipId:undefined} data-preview={active} style={style}
+   onPointerEnter={event=>{if(event.pointerType!=='touch')show()}}
+   onPointerLeave={event=>{if(!event.currentTarget.matches(':focus-visible'))hide()}}
+   onFocus={event=>{if(event.currentTarget.matches(':focus-visible'))show()}}
+   onBlur={hide} onClick={action}>
+    {append?<Plus className="table-append-icon" size={15} aria-hidden="true"/>:<span className="table-insert-dot" aria-hidden="true"/>}
+    {active&&<TableInsertPin column={cols}/>}
+   </button>
  }
  const button=(label:string,Icon:ComponentType<{size?:number}>,action:()=>unknown,disabled=false,wide=false)=><button key={label} aria-label={label} title={label} disabled={disabled} className={wide?'wide':''} onMouseDown={e=>{e.preventDefault();run(action)}}><Icon size={18}/>{wide&&<ChevronDown size={12}/>}</button>
  const toggle=(label:string,Icon:ComponentType<{size?:number}>,which:Drop,wide=false)=><button aria-label={label} title={label} aria-expanded={drop===which} className={wide?'wide':''} onMouseEnter={()=>{if(which==='align'||which==='turn')setDrop(which)}} onMouseDown={e=>{e.preventDefault();setDrop(v=>which==='align'||which==='turn'?which:v===which?null:which)}}><Icon size={18}/>{wide&&<ChevronDown size={12}/>}</button>
@@ -84,13 +143,20 @@ export function TableControls({editor}:{editor:Editor}){
  const blockMenu=drop==='block'
  const copyTable=async(cut=false)=>{try{const el=DOMSerializer.fromSchema(editor.schema).serializeNode(geo.node) as HTMLElement,style=getComputedStyle(editor.view.dom);for(const node of [el,...Array.from(el.querySelectorAll<HTMLElement>('[style]'))])if(node.hasAttribute('style'))node.setAttribute('style',node.getAttribute('style')!.replace(/var\((--[\w-]+)\)/g,(_,key:string)=>style.getPropertyValue(key).trim()||'initial'));const text=await markdownFromHTML(el.outerHTML);if(navigator.clipboard.write&&typeof ClipboardItem!=='undefined')await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([text],{type:'text/plain'}),'text/html':new Blob([el.outerHTML],{type:'text/html'})})]);else await navigator.clipboard.writeText(text);if(cut)run(()=>editor.commands.deleteTable());setDrop(null)}catch{setError('复制失败，请重试')}}
  return createPortal(<div ref={portal} className="source-table-controls" data-table-controls onMouseDown={e=>e.preventDefault()}>
- <div className={'table-bars '+(danger?'danger':'')} style={{left:geo.rect.left,top:geo.rect.top,width:geo.rect.width,height:geo.rect.height,clipPath:`inset(${Math.max(-28,top-geo.rect.top)}px ${Math.max(-12,geo.rect.right-clipRight)}px ${Math.max(-28,geo.rect.bottom-(pane?.bottom??innerHeight))}px ${Math.max(-50,clipLeft-geo.rect.left)}px)`}}>
+ <div className={'table-bars '+(danger?'danger':'')} style={barsStyle}>
  <button className="table-block-grip" aria-label="表格更多操作" title="拖动或点击打开菜单" onPointerDown={e=>requestBlockPress(editor,geo.pos,e)} onMouseDown={e=>{e.preventDefault();focusTable();setDrop(v=>v==='block'?null:'block')}}><Grip size={14}/></button>
- {geo.cols.map((c,i)=><button key={'c'+i} className={'table-column-bar '+(barKind.current==='cols'&&selection&&range&&i>=range.left&&i<range.right?'picked':'')} aria-label={'选择第 '+(i+1)+' 列'} style={{left:c.left-geo.rect.left,width:c.right-c.left,top:-10+Number(geo.table.dataset.headerShift||0)}} onPointerDown={e=>barDown(e,true,i)}/>)}
- {geo.rows.map((r,i)=><button key={'r'+i} className={'table-row-bar '+(barKind.current==='rows'&&selection&&range&&i>=range.top&&i<range.bottom?'picked':'')} aria-label={'选择第 '+(i+1)+' 行'} style={{top:r.top-geo.rect.top,height:r.bottom-r.top}} onPointerDown={e=>barDown(e,false,i)}/>)}
- {Array.from({length:geo.map.width+1},(_,i)=><button key={'ic'+i} className="table-insert-column" aria-label={'在第 '+(i+1)+' 列前插入列'} title="插入列" style={{left:(i===geo.map.width?geo.rect.right:geo.cols[i].left)-geo.rect.left,top:-19+Number(geo.table.dataset.headerShift||0)}} onMouseDown={e=>{e.preventDefault();insert(true,i)}}><Plus size={12}/></button>)}
- {Array.from({length:geo.map.height+1},(_,i)=><button key={'ir'+i} className="table-insert-row" aria-label={'在第 '+(i+1)+' 行前插入行'} title="插入行" style={{top:(i===geo.map.height?geo.rect.bottom:geo.rows[i].top)-geo.rect.top}} onMouseDown={e=>{e.preventDefault();insert(false,i)}}><Plus size={12}/></button>)}
+ {geo.cols.map((c,i)=><button key={'c'+i} className={'table-column-bar '+(barKind.current==='cols'&&selection&&range&&i>=range.left&&i<range.right?'picked':'')} aria-label={'选择第 '+(i+1)+' 列'} style={{left:c.left-geo.rect.left,width:c.right-c.left,top:-10+headerShift}} onPointerDown={e=>barDown(e,true,i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();barKind.current='cols';selectBar(geo,true,i,i)}}}/>)}
+ {geo.rows.map((r,i)=><button key={'r'+i} className={'table-row-bar '+(barKind.current==='rows'&&selection&&range&&i>=range.top&&i<range.bottom?'picked':'')} aria-label={'选择第 '+(i+1)+' 行'} style={{top:r.top-geo.rect.top,height:r.bottom-r.top}} onPointerDown={e=>barDown(e,false,i)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();barKind.current='rows';selectBar(geo,false,i,i)}}}/>)}
+ {geo.cols.map((col,i)=>insertButton(true,i,{left:col.left-geo.rect.left,top:-16+headerShift},()=>insert(true,i)))}
+ {Array.from({length:geo.map.height+1},(_,i)=>insertButton(false,i,{top:(geo.rows[i]?.top??geo.rect.bottom)-geo.rect.top},()=>insert(false,i)))}
  </div>
+ {showAppend&&insertButton(true,geo.map.width,{left:appendLeft,top:appendTop},appendColumn,true)}
+ {previewVisible&&<>
+  <span aria-hidden="true" className="table-insert-guide" style={preview.cols
+   ?{left:previewX-1,top:guideTop,width:2,height:guideBottom-guideTop}
+   :{left:guideLeft,top:previewRow-1,width:guideRight-guideLeft,height:2}}/>
+  <span role="tooltip" id={insertTipId} className="table-insert-tooltip" data-below={tipBelow} style={tipStyle}>{preview.cols?'插入列':'插入行'}</span>
+ </>}
  {selection&&editor.isFocused&&!blockMenu&&!hidden&&!barDrag.current&&y>top-42&&y<innerHeight&&<div className="source-table-toolbar" role="toolbar" aria-label="表格选区工具栏" style={{left:x,top:y}}>
  <div className="source-table-toolbar-row">{button(merged?'拆分单元格':'合并单元格',merged?Split:Merge,()=>{barKind.current=null;return merged?split():editor.commands.mergeCells()},!merged&&tableCells(editor).length<2)}{divider}{toggle('单元格背景颜色',Palette,'bg')}{divider}{toggle('转换块类型',Type,'turn',true)}{divider}{toggle('单元格对齐',align==='center'?AlignCenter:align==='right'?AlignRight:AlignLeft,'align',true)}{divider}
  {button('粗体',Bold,()=>editor.commands.toggleBold())}{button('删除线',Strikethrough,()=>editor.commands.toggleStrike())}{button('斜体',Italic,()=>editor.commands.toggleItalic())}{button('下划线',Underline,()=>editor.commands.toggleUnderline())}{button('代码',Code,()=>editor.commands.toggleCode())}{toggle('文字颜色和背景',Palette,'color',true)}

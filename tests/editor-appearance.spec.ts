@@ -31,9 +31,12 @@ test('embedded fields avoid double focus rings and keyboard controls retain focu
   const darkPanel=page.locator('.find-panel')
   const darkInput=page.locator('.find-input').first()
   await expect(darkPanel).toHaveCSS('background-color','rgb(36, 36, 34)')
-  await expect(darkInput).toHaveCSS('background-color','rgba(255, 255, 255, 0.1)')
+  await expect(darkInput).toHaveCSS('background-color','rgb(44, 44, 42)')
+  await expect(find).toHaveCSS('border-radius','0px')
+  await expect(darkInput).toHaveCSS('border-radius','10px')
+  await expect(darkInput).toHaveCSS('box-shadow',/1px inset$/)
   await find.blur()
-  await expect(darkInput).toHaveCSS('background-color','rgba(255, 255, 255, 0.08)')
+  await expect(darkInput).toHaveCSS('box-shadow','none')
   await page.keyboard.press('Escape')
   await page.evaluate(()=>delete document.documentElement.dataset.theme)
  const more=page.getByRole('button',{name:'文档更多',exact:true});await more.focus();await expect(more).toHaveCSS('outline-style','solid')
@@ -118,7 +121,14 @@ for(const appearance of ['light','dark'])test(`document blocks keep readable def
   paragraph('正文文字'),
   {type:'blockquote',content:[paragraph('默认引用')]},
   {type:'callout',content:[paragraph('默认高亮')]},
-  {type:'table',content:[{type:'tableRow',content:[{type:'tableHeader',content:[paragraph('默认表头')]}]},{type:'tableRow',content:[{type:'tableCell',content:[paragraph('默认单元格')]}]}]},
+  {type:'table',content:[
+   {type:'tableRow',content:[{type:'tableHeader',content:[paragraph('默认表头')]}]},
+   {type:'tableRow',content:[{type:'tableCell',content:[
+    paragraph('默认单元格'),
+    {type:'blockquote',content:[paragraph('量表、报告和阶段性同步安排')]},
+    {type:'blockquote',attrs:{blockBg:'blue'},content:[paragraph('自定义引用底色')]},
+   ]}]},
+  ]},
   {type:'codeBlock',attrs:{language:'Python'},content:[{type:'text',text:'# Sample\ndef limit():\n    return 42 if True else "ready"'}]},
   {type:'blockquote',attrs:{blockColor:'blue'},content:[paragraph('自定义引用')]},
   {type:'callout',attrs:{calloutColor:'purple'},content:[paragraph('自定义高亮')]},
@@ -128,15 +138,21 @@ for(const appearance of ['light','dark'])test(`document blocks keep readable def
  await page.goto('/writing/articles/'+item.id)
  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
  await expect(body.locator('pre .token.function')).toHaveText('limit')
+ const cellQuote=body.locator('td blockquote').first()
+ const tintedQuote=body.locator('td blockquote[data-block-bg]')
  for(const theme of ['feishu','craft','notion','obsidian']){
   await page.evaluate(theme=>document.documentElement.dataset.documentTheme=theme,theme)
+  await expect(cellQuote).toHaveCSS('background-color','rgba(0, 0, 0, 0)')
+  await expect(cellQuote).toHaveCSS('padding-top','0px')
+  await expect(cellQuote.locator('p')).toHaveCSS('margin-bottom','0px')
+  await expect(tintedQuote).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)')
   const palette=await body.evaluate(root=>{
    const canvas=document.createElement('canvas');canvas.width=canvas.height=1
    const ctx=canvas.getContext('2d',{willReadFrequently:true})!
    const paint=(css:string)=>{ctx.fillStyle=css;ctx.fillRect(0,0,1,1)}
    const rgb=()=>Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3)
    const luminance=()=>rgb().map(channel=>channel/255).map(channel=>channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4).reduce((sum,channel,index)=>sum+channel*[.2126,.7152,.0722][index],0)
-   const selectors=['blockquote p','.callout-body p','th p','td p','.code-editable','pre .token.comment','pre .token.keyword','pre .token.function','pre .token.number','pre .token.string','p > code','.code-caption']
+   const selectors=['blockquote p','.callout-body p','th p','td p','td blockquote p','.code-editable','pre .token.comment','pre .token.keyword','pre .token.function','pre .token.number','pre .token.string','p > code','.code-caption']
    if(getComputedStyle(root.querySelector('.code-line-numbers')!).display!=='none')selectors.push('.code-line-numbers')
    const samples=selectors.map(selector=>{
     const sample=root.querySelector(selector)!,foreground=getComputedStyle(sample).color,layers=[]

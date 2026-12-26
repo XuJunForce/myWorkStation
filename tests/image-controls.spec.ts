@@ -2,6 +2,36 @@ import {test,expect,type Page} from '@playwright/test'
 const src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="#739fa0"/></svg>')
 async function drag(page:Page,dx:number,finish=true){const handle=page.getByRole('button',{name:'调整图片尺寸 se',exact:true}),r=await handle.boundingBox();await page.mouse.move(r!.x+10,r!.y+10);await page.mouse.down();await page.mouse.move(r!.x+10+dx,r!.y+10,{steps:8});if(finish)await page.mouse.up()}
 
+for(const appearance of ['light','dark']){
+ test(`image selection is clipped at the document viewport in ${appearance} mode`,async({page,request})=>{
+  await page.addInitScript(appearance=>localStorage.setItem('mws-preferences',JSON.stringify({appearance,theme:'feishu'})),appearance)
+  const item=await(await request.post('/api/items',{data:{kind:'note',title:'图片选中滚动',parent:'',content:{type:'doc',content:[{type:'image',attrs:{src,width:600,height:300}},...Array.from({length:40},()=>({type:'paragraph',content:[{type:'text',text:'图片下方的正文'}]}))]}}})).json()
+  await page.goto('/writing/articles/'+item.id)
+  await expect(page.locator('html')).toHaveAttribute('data-theme',appearance)
+  const image=page.locator('.writing-area img'),scroll=page.locator('.document-scroll')
+  const topHandle=page.getByRole('button',{name:'调整图片尺寸 ne',exact:true})
+  const bottomHandle=page.getByRole('button',{name:'调整图片尺寸 se',exact:true})
+  await image.click()
+  await expect(topHandle).toBeVisible()
+  const imageBox=(await image.boundingBox())!,viewport=(await scroll.boundingBox())!
+  const clip={x:Math.floor(imageBox.x+imageBox.width)-12,y:viewport.y-16,width:24,height:16}
+  const header=await page.screenshot({clip})
+
+  await scroll.evaluate((el,distance)=>{el.scrollTop+=distance},imageBox.y-viewport.y+6)
+  await expect.poll(async()=>Math.round((await image.boundingBox())!.y)).toBe(Math.round(viewport.y-6))
+  await expect.poll(async()=>Math.round((await topHandle.boundingBox())!.y+9)).toBe(Math.round(viewport.y-6))
+  expect((await page.screenshot({clip})).equals(header),'The image outline must not change the toolbar pixels').toBe(true)
+  expect(await topHandle.evaluate(el=>{
+   const rect=el.getBoundingClientRect()
+   return Boolean(document.elementFromPoint(rect.x+10,rect.y+10)?.closest('.writing-topbar'))
+  })).toBe(true)
+  await bottomHandle.hover()
+
+  await scroll.evaluate(el=>{el.scrollTop=0})
+  await topHandle.hover()
+ })
+}
+
 test('image corner resize preserves aspect, saves once and undoes as one edit',async({page,request},testInfo)=>{
  const item=await(await request.post('/api/items',{data:{kind:'note',title:'图片缩放',parent:'',content:{type:'doc',content:[{type:'image',attrs:{src,width:300,height:150}},{type:'paragraph'}]}}})).json()
  await page.goto('/writing/articles/'+item.id);const image=page.locator('.writing-area img');await image.hover();await expect(page.getByRole('button',{name:'调整图片尺寸 se',exact:true})).toBeVisible();await drag(page,80)

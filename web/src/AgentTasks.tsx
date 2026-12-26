@@ -1,141 +1,395 @@
-import { useMemo, useState } from 'react'
-import { Inbox, ShieldCheck, KanbanSquare, Check, Square, Play, Activity, LayoutList } from 'lucide-react'
-import { type Agent, type AgentChannel, type AgentMessage, type AgentRun, type AgentTask, type AgentTrace, type InboxItem, type TaskStatus } from './agentWorkspaceApi'
-import { STATUS_LABEL, STATUS_EN, SOURCE_LABEL, ACTION_LABEL, dayTime } from './agentWorkspaceLabels'
-import { PixelAvatar } from './AgentConversation'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Activity, Bell, Check, ChevronDown, CircleCheck, Columns3, Inbox, LayoutList, Plus, Search, ShieldCheck, Square, Trash2, X } from 'lucide-react'
+import { type Agent, type AgentChannel, type AgentMessage, type AgentRun, type AgentTask, type AgentTrace, type CreateAgentTask, type InboxItem, type TaskStatus } from './agentWorkspaceApi'
+import { STATUS_LABEL, SOURCE_LABEL, ACTION_LABEL, dayTime } from './agentWorkspaceLabels'
 import { AgentRunStatus } from './AgentRunStatus'
 
-const BOARD_COLUMNS: TaskStatus[] = ['todo', 'in_progress', 'waiting', 'paused', 'blocked', 'in_review', 'done', 'closed']
+const BOARD_COLUMNS: { status: TaskStatus; label: string; states: TaskStatus[] }[] = [
+  { status: 'paused', label: '暂缓', states: ['paused', 'waiting', 'blocked'] },
+  { status: 'todo', label: '待办', states: ['todo'] },
+  { status: 'in_progress', label: '进行中', states: ['in_progress', 'in_review'] },
+  { status: 'done', label: '完成', states: ['done'] },
+  { status: 'closed', label: '已关闭', states: ['closed'] }
+]
+
+const TASK_STATUSES = BOARD_COLUMNS.flatMap(column => column.states)
+const BOARD_STATUS_LABEL: Record<TaskStatus, string> = { ...STATUS_LABEL, paused: '暂缓', in_review: '待确认', done: '完成' }
+const TASK_SORTS = [
+  ['updated', '最近更新'],
+  ['stale', '最久没更新'],
+  ['created', '最近创建'],
+  ['status', '状态顺序']
+] as const
+type TaskSort = typeof TASK_SORTS[number][0]
+const ALL = 'all'
+const TASK_DRAG_TYPE = 'application/x-mws-task'
+
+function compareTasks(sort: TaskSort, a: AgentTask, b: AgentTask) {
+  if (sort === 'status') {
+    const difference = TASK_STATUSES.indexOf(a.status) - TASK_STATUSES.indexOf(b.status)
+    if (difference !== 0) return difference
+  }
+  if (sort === 'created') return Date.parse(b.created) - Date.parse(a.created) || b.number - a.number
+  if (sort === 'stale') return Date.parse(a.updated) - Date.parse(b.updated) || a.number - b.number
+  return Date.parse(b.updated) - Date.parse(a.updated) || b.number - a.number
+}
+
+function updatedLabel(stamp: string) {
+  const time = Date.parse(stamp)
+  if (!Number.isFinite(time)) return '—'
+  const hours = Math.max(0, Math.floor((Date.now() - time) / 3_600_000))
+  if (hours < 1) return '最近一小时'
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+}
+
+function canMoveTask(task: AgentTask, status: TaskStatus) {
+  if (task.status === status) return false
+  if (status === 'closed') return true
+  if (task.status === 'paused') return false
+  return status !== 'paused' || ['todo', 'in_progress', 'waiting', 'blocked'].includes(task.status)
+}
+
+function taskStatusAction(task: AgentTask, status: TaskStatus | 'resume') {
+  if (status === 'resume') return { action: 'resume' }
+  if (status === 'paused') return { action: 'pause' }
+  if (status === 'closed') return { action: 'close' }
+  if (status === 'todo' && (task.status === 'done' || task.status === 'closed')) return { action: 'reopen' }
+  return { action: 'status', status }
+}
+
+export function TaskDeleteDialog({ count, onClose, onDelete }: { count: number; onClose: () => void; onDelete: () => Promise<void> }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="aw-task-dialog" aria-labelledby="agent-delete-task-heading" onCancel={event => {
+      event.preventDefault()
+      if (!busy) onClose()
+    }}>
+      <h2 id="agent-delete-task-heading">删除{count === 1 ? '任务' : ` ${count} 个任务`}</h2>
+      <p>所选任务和关联子任务将永久删除，频道原消息和讨论会保留。</p>
+      <footer>
+        <button type="button" className="aw-task-control" disabled={busy} onClick={onClose}>取消</button>
+        <button type="button" className="aw-task-create aw-task-delete" disabled={busy} onClick={async () => {
+          setBusy(true)
+          try {
+            await onDelete()
+          } finally {
+            onClose()
+          }
+        }}>{busy ? '正在删除…' : '确认删除'}</button>
+      </footer>
+    </dialog>
+  )
+}
+
+function TaskCreateDialog({
+  channels, initialChannel, fixedChannel, agents, channelLabel, onClose, onCreate
+}: {
+  channels: AgentChannel[]
+  initialChannel: string
+  fixedChannel: boolean
+  agents: Agent[]
+  channelLabel: (id: string) => string
+  onClose: () => void
+  onCreate: (body: CreateAgentTask) => Promise<unknown>
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [channel, setChannel] = useState(initialChannel)
+  const [status, setStatus] = useState<CreateAgentTask['status']>('todo')
+  const [assignee, setAssignee] = useState('')
+  const [requireApproval, setRequireApproval] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const lastRequest = useRef<{ key: string; id: string } | null>(null)
+  const selected = channels.find(item => item.id === channel)
+  const eligible = agents.filter(agent => !agent.archived && (
+    selected?.isDm ? agent.id === selected.dmAgent : selected?.members?.includes(agent.id)
+  ))
+  const selectedAssignee = assignee === 'user' || eligible.some(agent => agent.id === assignee) ? assignee : ''
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    dialog.showModal()
+    titleRef.current?.focus()
+    return () => dialog.close()
+  }, [])
+
+  return (
+    <dialog ref={dialogRef} className="aw-task-dialog" aria-labelledby="agent-new-task-heading" onCancel={event => {
+      event.preventDefault()
+      if (!busy) onClose()
+    }}>
+      <header className="aw-task-dialog-head">
+        <h2 id="agent-new-task-heading">新建任务</h2>
+        <button type="button" className="aw-task-control" aria-label="关闭新建任务" disabled={busy} onClick={onClose}><X size={17} /></button>
+      </header>
+      <form onSubmit={async event => {
+        event.preventDefault()
+        if (!title.trim() || !selected || busy) return
+        setBusy(true)
+        setError('')
+        try {
+          const draft = { channel, title: title.trim(), description: description.trim(), status, assignee: selectedAssignee, requireApproval }
+          const key = JSON.stringify(draft)
+          if (lastRequest.current?.key !== key) {
+            const bytes = crypto.getRandomValues(new Uint8Array(16))
+            lastRequest.current = { key, id: Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('') }
+          }
+          await onCreate({ ...draft, requestId: lastRequest.current.id })
+          onClose()
+        } catch (error) {
+          setError((error as Error).message)
+          setBusy(false)
+        }
+      }}>
+        <fieldset disabled={busy}>
+          <label>标题<input ref={titleRef} value={title} onChange={event => setTitle(event.target.value)} required maxLength={160} /></label>
+          <label>描述<textarea rows={4} value={description} onChange={event => setDescription(event.target.value)} maxLength={10000} placeholder="补充任务背景或验收要求（可选）" /></label>
+          <div className="aw-task-dialog-fields">
+            <label>频道
+              <select value={channel} disabled={fixedChannel} onChange={event => {
+                setChannel(event.target.value)
+                setAssignee(current => current === 'user' ? current : '')
+              }}>
+                {channels.map(item => <option key={item.id} value={item.id}>{channelLabel(item.id)}</option>)}
+              </select>
+            </label>
+            <label>初始状态
+              <select value={status} onChange={event => setStatus(event.target.value as CreateAgentTask['status'])}>
+                <option value="todo">待办</option>
+                <option value="in_progress">进行中</option>
+                <option value="paused">暂缓</option>
+              </select>
+            </label>
+            <label>负责人
+              <select value={selectedAssignee} onChange={event => setAssignee(event.target.value)}>
+                <option value="">未指派</option>
+                <option value="user">我</option>
+                {eligible.map(agent => <option key={agent.id} value={agent.id}>{agent.name} · @{agent.handle}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="aw-task-approval">
+            <input type="checkbox" checked={requireApproval} onChange={event => setRequireApproval(event.target.checked)} />
+            Agent 提交结果后需要审核
+          </label>
+        </fieldset>
+        {(error || !selected) && <p className="aw-task-form-error" role="alert">{error || '当前频道无法创建任务，请重新选择。'}</p>}
+        <footer>
+          <button type="button" className="aw-task-control" disabled={busy} onClick={onClose}>取消</button>
+          <button type="submit" className="aw-task-create" disabled={busy || !title.trim() || !selected}>{busy ? '正在创建…' : '创建任务'}</button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
 
 export function TaskBoard({
-  tasks,
-  agents,
-  channels,
-  runs,
-  channelById,
-  messageById,
-  reconnecting,
-  onOpen,
-  onStop,
-  onAct
+  tasks, agents, channels, scopedChannel, runs, channelById, messageById, reconnecting, onOpen, onOpenRun, onStop, onAct, onCreate, author
 }: {
   tasks: AgentTask[]
   agents: Agent[]
-  channels?: AgentChannel[]
+  channels: AgentChannel[]
+  scopedChannel?: AgentChannel
   runs: AgentRun[]
   channelById: Map<string, AgentChannel>
   messageById: Map<string, AgentMessage>
   reconnecting: boolean
   onOpen: (t: Pick<AgentTask, 'channel' | 'thread'>) => void
+  onOpenRun: (t: Pick<AgentTask, 'channel' | 'thread'>) => void
   onStop: (id: string) => Promise<boolean>
   onAct: (tid: string, body: unknown) => Promise<boolean>
+  onCreate: (body: CreateAgentTask) => Promise<unknown>
+  author: (id: string) => { name: string }
 }) {
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
-  const [channelFilter, setChannelFilter] = useState<string>('all')
-  const [assigneeFilter, setAssigneeFilter] = useState<string>('all')
+  const [scope, setScope] = useState<'all' | 'mine'>(scopedChannel ? 'all' : 'mine')
+  const [channelFilter, setChannelFilter] = useState(ALL)
+  const [statusFilter, setStatusFilter] = useState(ALL)
+  const [creatorFilter, setCreatorFilter] = useState(ALL)
+  const [assigneeFilter, setAssigneeFilter] = useState(ALL)
+  const [sort, setSort] = useState<TaskSort>('updated')
   const [search, setSearch] = useState('')
+  const [collapsed, setCollapsed] = useState<Set<TaskStatus>>(() => new Set())
+  const [createChannel, setCreateChannel] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<AgentTask | null>(null)
+  const [dropColumn, setDropColumn] = useState<TaskStatus | null>(null)
+  const [pending, setPending] = useState<Set<string>>(() => new Set())
+  const pendingRef = useRef(new Set<string>())
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkMessage, setBulkMessage] = useState('')
+  const [deleteTasks, setDeleteTasks] = useState<AgentTask[] | null>(null)
 
-  const byId = new Map(agents.map(a => [a.id, a]))
-  const tasksById = new Map(tasks.map(t => [t.id, t]))
   const channelLabel = (id: string) => {
-    const channel = channelById.get(id)
+    const channel = scopedChannel?.id === id ? scopedChannel : channelById.get(id)
     return `${channel?.isDm ? '@' : '#'}${channel?.name || id}`
   }
+  const personLabel = (id: string) => id === 'user' ? '我' : id ? author(id).name : '未指派'
+  const createChannels = (scopedChannel ? [scopedChannel] : channels).filter(channel => !channel.archived && !channel.left)
+  const defaultChannel = createChannels.find(channel => channel.id === channelFilter)
+    || createChannels.find(channel => channel.id === 'general') || createChannels[0]
+  const filterChannels = [...new Set([...channels.map(channel => channel.id), ...tasks.map(task => task.channel)])]
+  const creatorIds = [...new Set(['user', ...tasks.map(task => task.createdBy).filter(Boolean)])]
+  const assigneeIds = [...new Set(['user', '', ...agents.map(agent => agent.id), ...tasks.map(task => task.assignee)])]
   const query = search.trim().toLowerCase()
+  const filteredStates = BOARD_COLUMNS.find(column => column.status === statusFilter)?.states
+  const isMine = (task: AgentTask) => task.createdBy === 'user' || task.assignee === 'user'
+  const matchesTask = (task: AgentTask) => (
+    (scope === 'all' || isMine(task))
+    && (channelFilter === ALL || task.channel === channelFilter)
+    && (statusFilter === ALL || (filteredStates ? filteredStates.includes(task.status) : task.status === statusFilter))
+    && (creatorFilter === ALL || task.createdBy === creatorFilter)
+    && (assigneeFilter === ALL || task.assignee === assigneeFilter)
+    && (!query || [task.title, task.description, `#${task.number}`].some(value => value.toLowerCase().includes(query)))
+  )
+  const filtered = tasks.filter(matchesTask).sort((a, b) => compareTasks(sort, a, b))
+  const selected = filtered.filter(task => selectedIds.has(task.id))
+  const listSections = scope === 'mine'
+    ? [
+      { label: '分配给我', rows: filtered.filter(task => task.assignee === 'user') },
+      { label: '我创建的', rows: filtered.filter(task => task.assignee !== 'user') }
+    ]
+    : [{ label: '', rows: filtered }]
+  const tasksById = new Map(tasks.map(task => [task.id, task]))
   const runRows = runs.flatMap(({ job, agent }) => {
-    if (channelFilter !== 'all' && job.channel !== channelFilter) return []
-    if (assigneeFilter !== 'all' && agent.id !== assigneeFilter) return []
     const task = job.taskId ? tasksById.get(job.taskId) : undefined
-    const message = messageById.get(job.trigger || '') || messageById.get(job.thread)
+    const root = messageById.get(job.thread)
+    const message = messageById.get(job.trigger || '') || root
+    const creator = root?.author || message?.author
     const title = task?.title || message?.content || 'Agent 回复'
-    if (query && !title.toLowerCase().includes(query) && !task?.description.toLowerCase().includes(query)
-      && !(task && `#${task.number}`.includes(query))) return []
+    if (task) {
+      if (!matchesTask(task)) return []
+    } else if (
+      (scope === 'mine' && creator !== 'user')
+      || (channelFilter !== ALL && job.channel !== channelFilter)
+      || statusFilter !== ALL
+      || (creatorFilter !== ALL && creator !== creatorFilter)
+      || (assigneeFilter !== ALL && agent.id !== assigneeFilter)
+      || (query && !title.toLowerCase().includes(query))
+    ) return []
     return [{ job, agent, title, task }]
   })
 
-  const filtered = useMemo(() => {
-    return tasks.filter(t => {
-      if (channelFilter !== 'all' && t.channel !== channelFilter) return false
-      if (assigneeFilter === 'unassigned' && t.assignee !== '') return false
-      if (assigneeFilter === 'me' && t.assignee !== 'user') return false
-      if (assigneeFilter !== 'all' && assigneeFilter !== 'unassigned' && assigneeFilter !== 'me' && t.assignee !== assigneeFilter)
-        return false
-      if (query) {
-        if (!t.title.toLowerCase().includes(query) && !`#${t.number}`.includes(query) && !t.description.toLowerCase().includes(query))
-          return false
+  const actOnTask = async (id: string, body: unknown) => {
+    if (pendingRef.current.has(id)) return false
+    pendingRef.current.add(id)
+    setPending(new Set(pendingRef.current))
+    try {
+      return await onAct(id, body)
+    } finally {
+      pendingRef.current.delete(id)
+      setPending(new Set(pendingRef.current))
+    }
+  }
+
+  const changeStatus = (task: AgentTask, status: TaskStatus | 'resume') => {
+    if (status === 'resume' || canMoveTask(task, status)) return actOnTask(task.id, taskStatusAction(task, status))
+  }
+
+  const toggleSelection = (id: string) => setSelectedIds(current => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
+  const applyBulk = async (targets: AgentTask[], action: (task: AgentTask) => unknown) => {
+    setBulkBusy(true)
+    setBulkMessage('')
+    const failed = new Set<string>()
+    try {
+      for (const task of targets) {
+        if (!await actOnTask(task.id, action(task))) failed.add(task.id)
       }
-      return true
-    })
-  }, [tasks, channelFilter, assigneeFilter, query])
+      setSelectedIds(failed)
+      setBulkMessage(failed.size > 0 ? `有 ${failed.size} 个任务处理失败` : `已更新 ${targets.length} 个任务`)
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const renderStatus = (task: AgentTask) => (
+    <label className={`aw-task-status ${task.status}`}>
+      <span className={`aw-task-dot ${task.status}`} aria-hidden="true" />
+      <select aria-label={`任务 #${task.number} 状态`} value={task.status} disabled={pending.has(task.id)} onChange={event => {
+        void changeStatus(task, event.target.value as TaskStatus | 'resume')
+      }}>
+        {TASK_STATUSES.map(status => (
+          <option key={status} value={status} disabled={status !== task.status && !canMoveTask(task, status)}>{BOARD_STATUS_LABEL[status]}</option>
+        ))}
+        {task.status === 'paused' && (!task.pausedBy || task.pausedBy === task.id) && <option value="resume">继续任务</option>}
+      </select>
+    </label>
+  )
+
+  const clearDrag = () => {
+    setDragging(null)
+    setDropColumn(null)
+  }
 
   return (
-    <section data-slot="tasks-panel-root" data-testid="channel-task-panel" className="raft-tasks-container">
-      {/* 1:1 Raft Task Filter Bar: # Channel | Assignee | Board / List */}
-      <div data-slot="tasks-panel-toolbar" className="raft-task-toolbar">
-        <div className="raft-task-filters">
-          {channels && (
-            <select
-              className="raft-filter-pill"
-              aria-label="按频道筛选任务"
-              data-slot="picker-trigger-button"
-              value={channelFilter}
-              onChange={e => setChannelFilter(e.target.value)}
-            >
-              <option value="all"># 全部频道 (Channel)</option>
-              {channels.map(c => (
-                <option key={c.id} value={c.id}>
-                  {channelLabel(c.id)}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            className="raft-filter-pill"
-            aria-label="按负责人筛选任务"
-            data-slot="picker-trigger-button"
-            value={assigneeFilter}
-            onChange={e => setAssigneeFilter(e.target.value)}
-          >
-            <option value="all">👤 全部负责人 (Assignee)</option>
-            <option value="me">指派给我 (Assigned to me)</option>
-            <option value="unassigned">未指派 (Unassigned)</option>
-            {agents.map(a => (
-              <option key={a.id} value={a.id}>
-                @{a.handle} · {a.name}
-              </option>
-            ))}
-          </select>
-          <input
-            className="raft-task-search"
-            placeholder="搜索 #编号 或任务标题…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
+    <section data-slot="tasks-panel-root" data-testid="channel-task-panel" className="aw-task-panel">
+      <header className="aw-task-heading">
+        <div>
+          <h2>{scopedChannel ? '频道任务' : '全部任务 (Tasks)'}</h2>
+          <p>{tasks.length} 个{scopedChannel ? '频道' : '跨频道'}任务{filtered.length !== tasks.length && ` · 显示 ${filtered.length} 个`}</p>
         </div>
-
-        <div className="raft-view-toggle" role="group" aria-label="任务视图切换">
-          <button
-            type="button"
-            data-slot="segmented-control-item"
-            data-testid="channel-task-view-board"
-            aria-label="Board (看板)"
-            title="看板"
-            className={viewMode === 'board' ? 'active' : ''}
-            onClick={() => setViewMode('board')}
-          >
-            <KanbanSquare size={13} /> <span data-slot="segmented-control-label">看板</span>
-          </button>
-          <button
-            type="button"
-            data-slot="segmented-control-item"
-            data-testid="channel-task-view-list"
-            aria-label="List (列表)"
-            title="列表"
-            className={viewMode === 'list' ? 'active' : ''}
-            onClick={() => setViewMode('list')}
-          >
-            <LayoutList size={13} /> <span data-slot="segmented-control-label">列表</span>
-          </button>
+        <button type="button" className="aw-task-create" disabled={!defaultChannel} onClick={() => setCreateChannel(defaultChannel.id)}>
+          <Plus size={17} /> 新建任务
+        </button>
+      </header>
+      <div data-slot="tasks-panel-toolbar" className="aw-task-toolbar">
+        <div className="aw-task-toolbar-main">
+          <div className="aw-task-segments" role="group" aria-label="任务范围">
+            <button type="button" aria-pressed={scope === 'mine'} onClick={() => setScope('mine')}>我的 <span>{tasks.filter(isMine).length}</span></button>
+            <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>全部 <span>{tasks.length}</span></button>
+          </div>
+          <label className="aw-task-search">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="搜索任务" placeholder="搜索 #编号 或任务标题…" value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          <div className="aw-task-segments" role="group" aria-label="任务视图切换">
+            <button type="button" data-testid="channel-task-view-board" aria-label="Board (看板)" aria-pressed={viewMode === 'board'} onClick={() => { setSelectedIds(new Set()); setBulkMessage(''); setViewMode('board') }}>
+              <Columns3 size={15} /> 看板
+            </button>
+            <button type="button" data-testid="channel-task-view-list" aria-label="List (列表)" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>
+              <LayoutList size={15} /> 列表
+            </button>
+          </div>
+        </div>
+        <div className="aw-task-filters">
+          {!scopedChannel && <select aria-label="按频道筛选任务" value={channelFilter} onChange={event => setChannelFilter(event.target.value)}>
+            <option value={ALL}>全部频道</option>
+            {filterChannels.map(id => <option key={id} value={id}>{channelLabel(id)}</option>)}
+          </select>}
+          <select aria-label="按状态筛选任务" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+            <option value={ALL}>全部状态</option>
+            {BOARD_COLUMNS.map(column => <option key={column.status} value={column.status}>{column.label}</option>)}
+            <optgroup label="细分状态">
+              <option value="waiting">等待协作</option><option value="blocked">受阻</option><option value="in_review">待确认</option>
+            </optgroup>
+          </select>
+          <select aria-label="按创建者筛选任务" value={creatorFilter} onChange={event => setCreatorFilter(event.target.value)}>
+            <option value={ALL}>全部创建者</option>
+            {creatorIds.map(id => <option key={id} value={id}>{personLabel(id)}</option>)}
+          </select>
+          <select aria-label="按负责人筛选任务" value={assigneeFilter} onChange={event => setAssigneeFilter(event.target.value)}>
+            <option value={ALL}>全部负责人</option>
+            {assigneeIds.map(id => <option key={id} value={id}>{personLabel(id)}</option>)}
+          </select>
+          <select className="aw-task-sort" aria-label="任务排序" value={sort} onChange={event => setSort(event.target.value as TaskSort)}>
+            {TASK_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
         </div>
       </div>
 
@@ -145,7 +399,7 @@ export function TaskBoard({
           <ul>
             {runRows.map(({ job, agent, title, task }) => (
               <li key={job.id} className="raft-task-run">
-                <button type="button" className="raft-task-run-link" onClick={() => onOpen(job)}>
+                <button type="button" className="raft-task-run-link" onClick={() => onOpenRun(job)}>
                   <strong>{task && `#${task.number} `}{title}</strong>
                   <small>{channelLabel(job.channel)} · {agent.name}</small>
                 </button>
@@ -160,137 +414,168 @@ export function TaskBoard({
       )}
 
       {viewMode === 'board' ? (
-        <div className="aw-board raft-five-col-board">
-          {BOARD_COLUMNS.map(col => {
-            const list = filtered.filter(t => t.status === col)
+        <div className="aw-task-board">
+          {BOARD_COLUMNS.map(({ status, label, states }) => {
+            const list = filtered.filter(task => states.includes(task.status))
+            const isCollapsed = collapsed.has(status)
+            const acceptsDrop = dragging && !states.includes(dragging.status) && canMoveTask(dragging, status)
+            const toggleColumn = () => setCollapsed(current => {
+              const next = new Set(current)
+              if (next.has(status)) next.delete(status)
+              else next.add(status)
+              return next
+            })
             return (
-              <div key={col} data-slot="task-section" className="aw-col raft-board-col">
-                <header data-slot="task-section-trigger">
-                  <span data-slot="task-section-heading" className={`aw-badge ${col}`}>
-                    <i className={`raft-task-sq ${col}`} /> {STATUS_LABEL[col]} ({STATUS_EN[col]})
-                  </span>
-                  <b data-slot="task-section-count">{list.length}</b>
+              <section key={status} data-slot="task-section" className="raft-board-col" data-drop-target={dropColumn === status || undefined}
+                onDragOver={event => {
+                  if (!acceptsDrop || !event.dataTransfer.types.includes(TASK_DRAG_TYPE)) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  setDropColumn(status)
+                }}
+                onDragLeave={event => {
+                  if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+                  setDropColumn(current => current === status ? null : current)
+                }}
+                onDrop={event => {
+                  if (!acceptsDrop || !dragging || event.dataTransfer.getData(TASK_DRAG_TYPE) !== dragging.id) return
+                  event.preventDefault()
+                  void changeStatus(dragging, status)
+                  clearDrag()
+                }}>
+                <header>
+                  <button type="button" className="aw-task-lane-toggle" data-slot="task-section-trigger" aria-expanded={!isCollapsed}
+                    aria-label={`${label}，${list.length} 个任务`} onClick={toggleColumn}>
+                    <span className={`aw-task-dot ${status}`} aria-hidden="true" />
+                    <span data-slot="task-section-heading">{label}</span>
+                    <span className="aw-task-lane-count" data-slot="task-section-count">{list.length}</span>
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </button>
+                  {states.length > 1 && (
+                    <div className="aw-task-lane-states">
+                      {states.filter(state => state !== status && list.some(task => task.status === state)).map(state => (
+                        <span key={state} className={`aw-badge ${state}`}>{BOARD_STATUS_LABEL[state]}</span>
+                      ))}
+                    </div>
+                  )}
                 </header>
-                <div data-slot="task-section-panel" className="aw-col-list">
-                  {list.length === 0 && <div data-slot="task-section-empty" className="aw-empty-col">没有{STATUS_LABEL[col]}的任务</div>}
-                  {list.map(t => {
-                    const a = byId.get(t.assignee)
-                    return (
-                      <article key={t.id} data-slot="task-card" className="aw-task-card raft-board-card">
-                        <div data-slot="task-card-row" className="raft-card-eyebrow">
-                          <span>{channelLabel(t.channel)}</span>
-                          <strong data-slot="task-card-number">#{t.number}</strong>
-                        </div>
-                        <button type="button" data-slot="task-card-title" className="aw-task-title" onClick={() => onOpen(t)}>
-                          {t.title}
-                        </button>
-                        <div className="aw-task-meta raft-card-footer">
-                          <select
-                            className={`raft-status-select ${t.status}`}
-                            aria-label={`任务 #${t.number} 状态`}
-                            value={t.status}
-                            disabled={t.status === 'paused'}
-                            onChange={e => void onAct(t.id, { action: 'status', status: e.target.value })}
-                          >
-                            {BOARD_COLUMNS.map(s => (
-                              <option key={s} value={s} disabled={s === 'paused'}>
-                                {STATUS_LABEL[s]}
-                              </option>
-                            ))}
-                          </select>
-                          <div data-slot="task-status-badge" className="raft-task-status-tag" hidden>
-                            {STATUS_LABEL[t.status]}
-                          </div>
-                          {a ? (
-                            <span className="raft-card-assignee">
-                              <PixelAvatar color={a.color} name={a.name} isAgent small /> @{a.handle}
-                            </span>
-                          ) : t.assignee === 'user' ? (
-                            <span className="raft-card-assignee">@TestOwner (我)</span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="raft-card-claim"
-                              onClick={() => void onAct(t.id, { action: 'claim', agent: 'user' })}
-                            >
-                              认领 (Claim)
-                            </button>
-                          )}
-                        </div>
-                        {t.status === 'in_review' && (
-                          <div className="aw-task-actions">
-                            <button
-                              type="button"
-                              className="aw-approve"
-                              onClick={() => void onAct(t.id, { action: 'approve' })}
-                            >
-                              <Check size={12} /> 通过
-                            </button>
-                            <button type="button" onClick={() => onOpen(t)}>
-                              审阅线程
-                            </button>
-                          </div>
+                <div data-slot="task-section-panel" className="aw-task-lane-cards" hidden={isCollapsed}>
+                  {list.length === 0 && <p data-slot="task-section-empty" className="aw-task-empty">暂无{label}任务</p>}
+                  {list.map(task => (
+                    <article key={task.id} data-slot="task-card" className="aw-task-card aw-task-board-card"
+                      draggable={!pending.has(task.id)} data-dragging={dragging?.id === task.id || undefined}
+                      onDragStart={event => {
+                        event.dataTransfer.setData(TASK_DRAG_TYPE, task.id)
+                        event.dataTransfer.effectAllowed = 'move'
+                        setDragging(task)
+                      }}
+                      onDragEnd={clearDrag}>
+                      <div data-slot="task-card-row" className="aw-task-card-context">
+                        <strong data-slot="task-card-number">#{task.number}</strong>
+                        <span title={channelLabel(task.channel)}>{channelLabel(task.channel)}</span>
+                        {task.followed && <Bell size={12} aria-label="已关注" />}
+                      </div>
+                      <button type="button" data-slot="task-card-title" className="aw-task-title" onClick={() => onOpen(task)}>{task.title}</button>
+                      <div className="aw-task-card-meta">
+                        {renderStatus(task)}
+                        <time dateTime={task.updated} title={dayTime(task.updated)}>{updatedLabel(task.updated)}</time>
+                      </div>
+                      <div className="aw-task-card-meta">
+                        <span className="aw-task-assignee" title={personLabel(task.assignee)}>{personLabel(task.assignee)}</span>
+                        {!task.assignee && !['paused', 'done', 'closed'].includes(task.status) && (
+                          <button type="button" className="aw-task-card-action" disabled={pending.has(task.id)}
+                            onClick={() => void actOnTask(task.id, { action: 'claim', agent: 'user' })}>认领</button>
                         )}
-                      </article>
-                    )
-                  })}
+                        {task.status === 'in_review' && task.approval?.state === 'pending' && (
+                          <button type="button" className="aw-task-card-action" disabled={pending.has(task.id)}
+                            onClick={() => void actOnTask(task.id, { action: 'approve' })}><Check size={13} /> 通过</button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              </div>
+              </section>
             )
           })}
         </div>
       ) : (
-        <div className="aw-traces raft-task-list-view">
-          <table className="aw-trace-table">
-            <thead>
-              <tr>
-                <th>编号</th>
-                <th>任务标题</th>
-                <th>频道</th>
-                <th>状态</th>
-                <th>负责人</th>
-                <th>交接</th>
-                <th>更新时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(t => {
-                const a = byId.get(t.assignee)
-                return (
-                  <tr key={t.id} data-slot="list-row">
-                    <td>
-                      <strong>#{t.number}</strong>
-                    </td>
-                    <td>
-                      <button type="button" className="raft-list-title-btn" onClick={() => onOpen(t)}>
-                        {t.title}
-                      </button>
-                    </td>
-                    <td>{channelLabel(t.channel)}</td>
-                    <td>
-                      <select
-                        className={`raft-status-select ${t.status}`}
-                        value={t.status}
-                        disabled={t.status === 'paused'}
-                        onChange={e => void onAct(t.id, { action: 'status', status: e.target.value })}
-                      >
-                        {BOARD_COLUMNS.map(s => (
-                          <option key={s} value={s} disabled={s === 'paused'}>
-                            {STATUS_LABEL[s]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>{a ? `@${a.handle}` : t.assignee === 'user' ? 'TestOwner (我)' : '未指派'}</td>
-                    <td>{t.handoffs.join(' → ') || '—'}</td>
-                    <td>{dayTime(t.updated)}</td>
+        <div className="aw-traces aw-task-list" onKeyDown={event => {
+          if (event.key === 'Escape' && selected.length > 0 && !bulkBusy) setSelectedIds(new Set())
+        }}>
+          {(selected.length > 0 || bulkMessage) && (
+            <div className="aw-task-bulk" role="group" aria-label="批量操作">
+              {selected.length > 0 && <>
+                <strong>已选 {selected.length} 个</strong>
+                <select aria-label="批量修改状态" value="" disabled={bulkBusy} onChange={event => {
+                  const status = event.target.value as TaskStatus
+                  void applyBulk(selected.filter(task => task.status !== status), task => taskStatusAction(task, status))
+                }}>
+                  <option value="" disabled>修改状态</option>
+                  {TASK_STATUSES.filter(status => selected.some(task => task.status !== status) &&
+                    selected.every(task => task.status === status || canMoveTask(task, status))).map(status => (
+                    <option key={status} value={status}>{BOARD_STATUS_LABEL[status]}</option>
+                  ))}
+                </select>
+                <select aria-label="批量修改负责人" value="" disabled={bulkBusy || selected.some(task => task.status === 'paused')} onChange={event => {
+                  const agent = event.target.value
+                  void applyBulk(selected, () => ({ action: 'assign', agent, noRun: true }))
+                }}>
+                  <option value="" disabled>指派负责人</option>
+                  <option value="unassigned">未指派</option>
+                  <option value="user">我</option>
+                  {agents.filter(agent => !agent.archived && selected.every(task => channelById.get(task.channel)?.members.includes(agent.id))).map(agent => (
+                    <option key={agent.id} value={agent.id}>{agent.name}</option>
+                  ))}
+                </select>
+                <button type="button" className="aw-task-control" disabled={bulkBusy} onClick={() => {
+                  const followed = !selected.every(task => task.followed)
+                  void applyBulk(selected, () => ({ action: 'follow', followed }))
+                }}><Bell size={14} /> {selected.every(task => task.followed) ? '取消关注' : '关注'}</button>
+                <button type="button" className="aw-task-control" disabled={bulkBusy} onClick={() => setDeleteTasks(selected)}><Trash2 size={14} /> 删除</button>
+                <button type="button" className="aw-task-control" disabled={bulkBusy} onClick={() => setSelectedIds(new Set())}>取消选择</button>
+              </>}
+              {bulkMessage && <span role="status">{bulkMessage}</span>}
+            </div>
+          )}
+          <table className="aw-trace-table" aria-label="任务列表">
+            <thead><tr>
+              <th scope="col"><input type="checkbox" aria-label="选择当前列表任务" disabled={bulkBusy || !filtered.length}
+                checked={filtered.length > 0 && selected.length === filtered.length} onChange={event => {
+                  setSelectedIds(new Set(event.target.checked ? filtered.map(task => task.id) : []))
+                }} /></th>
+              <th>编号</th><th>任务标题</th><th>频道</th><th>状态</th><th>创建者</th><th>负责人</th><th>交接</th><th>更新时间</th>
+            </tr></thead>
+            {listSections.map(({ label, rows }) => (
+              <tbody key={label}>
+                {label && <tr className="aw-task-list-section"><th scope="rowgroup" colSpan={9}>{label} · {rows.length}</th></tr>}
+                {rows.map(task => (
+                  <tr key={task.id} data-slot="list-row" data-selected={selectedIds.has(task.id) || undefined}>
+                    <td><input type="checkbox" aria-label={`选择任务 #${task.number} ${task.title}`} disabled={bulkBusy}
+                      checked={selectedIds.has(task.id)} onChange={() => toggleSelection(task.id)} /></td>
+                    <td>#{task.number}</td>
+                    <td><button type="button" className="aw-task-title" onClick={() => onOpen(task)}>{task.title}</button>
+                      {task.followed && <Bell size={12} aria-label="已关注" />}</td>
+                    <td>{channelLabel(task.channel)}</td>
+                    <td>{renderStatus(task)}</td>
+                    <td>{task.createdBy ? personLabel(task.createdBy) : '—'}</td>
+                    <td>{personLabel(task.assignee)}</td>
+                    <td>{task.handoffs?.join(' → ') || '—'}</td>
+                    <td><time dateTime={task.updated}>{dayTime(task.updated)}</time></td>
                   </tr>
-                )
-              })}
-            </tbody>
+                ))}
+              </tbody>
+            ))}
           </table>
+          {filtered.length === 0 && <p className="aw-task-empty"><CircleCheck size={16} aria-hidden="true" />没有符合条件的任务</p>}
         </div>
       )}
+
+      {createChannel !== null && (
+        <TaskCreateDialog channels={createChannels} initialChannel={createChannel} fixedChannel={Boolean(scopedChannel)}
+          agents={agents} channelLabel={channelLabel} onClose={() => setCreateChannel(null)} onCreate={onCreate} />
+      )}
+      {deleteTasks && <TaskDeleteDialog count={deleteTasks.length} onClose={() => setDeleteTasks(null)}
+        onDelete={() => applyBulk(deleteTasks, () => ({ action: 'delete' }))} />}
     </section>
   )
 }

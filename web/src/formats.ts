@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 import {inlineEquation,displayEquation} from './equationMarkdown'
 import {countdownAttributes,countdownFromElement} from './countdown'
+import {importCalloutColor} from './calloutStyle'
 import TurndownService from 'turndown'
 // @ts-expect-error Plugin ships without TypeScript declarations.
 import { gfm } from 'turndown-plugin-gfm'
@@ -119,7 +120,8 @@ export function readXML(text: string) {
    return `<cite type="doc" data-type="doc-link" doc-id="${escape(docId)}" data-doc-id="${escape(docId)}" data-title="${escape(label)}" file-type="docx">${escape(label)}</cite>`
   }
   if(tag==='callout'){
-   const colors=[['background-color','fill'],['border-color','border'],['text-color','text']].map(([source,target])=>{const value=el.getAttribute(source);return ` data-callout-${target}="${escape(value||'none')}"`}).join('')
+   const attributes=[['fill','background-color'],['border','border-color'],['text','text-color']] as const
+   const colors=attributes.map(([kind,attribute])=>` data-callout-${kind}="${importCalloutColor(kind,el.getAttribute(attribute))}"`).join('')
    return `<aside data-type="callout" data-emoji="${escape(el.getAttribute('emoji')||'💡')}"${colors}><div class="callout-body">${children()}</div></aside>`
   }
   if(tag==='colgroup')return '';

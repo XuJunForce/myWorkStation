@@ -4,9 +4,53 @@ import { Marked } from 'marked'
 
 const markdown = new Marked({ breaks: true, gfm: true })
 markdown.use({
+  extensions: [
+    {
+      name: 'strong',
+      level: 'inline',
+      start(src) {
+        return src.indexOf('**')
+      },
+      tokenizer(src) {
+        const match = /^\*\*([^\*\n]+?)\*\*/.exec(src)
+        if (match) {
+          return {
+            type: 'strong',
+            raw: match[0],
+            text: match[1],
+            tokens: (this as any).lexer.inlineTokens(match[1]),
+          }
+        }
+      },
+    },
+  ],
   renderer: {
     html({ text }) {
       return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    },
+    table(token: any) {
+      let header = ''
+      let cell = ''
+      for (let j = 0; j < token.header.length; j++) {
+        cell += (this as any).tablecell(token.header[j])
+      }
+      header += (this as any).tablerow({ text: cell })
+      let body = ''
+      for (let j = 0; j < token.rows.length; j++) {
+        const row = token.rows[j]
+        cell = ''
+        for (let k = 0; k < row.length; k++) {
+          cell += (this as any).tablecell(row[k])
+        }
+        body += (this as any).tablerow({ text: cell })
+      }
+      if (body) body = `<tbody>${body}</tbody>`
+      return `<div data-slot="table-scroll" data-md-table class="raft-table-wrap"><table>\n<thead>\n${header}</thead>\n${body}</table>\n</div>`
+    },
+    link({ href, title, tokens }: any) {
+      const text = (this as any).parser.parseInline(tokens)
+      const titleAttr = title ? ` title="${title}"` : ''
+      return `<a data-slot="markdown-link" href="${href || '#'}" target="_blank" rel="noopener noreferrer"${titleAttr}>${text}</a>`
     },
   },
 })
@@ -17,10 +61,10 @@ function renderMarkdown(content: string) {
   const fragment = DOMPurify.sanitize(markdown.parse(content, { async: false }), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
-      'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'pre', 'code', 'blockquote',
+      'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'hr', 'pre', 'code', 'blockquote',
       'ul', 'ol', 'li', 'input', 'em', 'strong', 'del', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
     ],
-    ALLOWED_ATTR: ['href', 'title', 'src', 'alt', 'class', 'start', 'align', 'type', 'checked', 'disabled'],
+    ALLOWED_ATTR: ['href', 'title', 'src', 'alt', 'class', 'start', 'align', 'type', 'checked', 'disabled', 'target', 'rel', 'data-slot', 'data-md-table'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   })

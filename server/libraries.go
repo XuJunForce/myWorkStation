@@ -57,6 +57,9 @@ func libraryID(r *http.Request) string {
 	if v := r.Header.Get("X-Document-Library"); v != "" {
 		return v
 	}
+	if r.URL.Path == "/api/items/events" && r.URL.Query().Get("library") != "" {
+		return r.URL.Query().Get("library")
+	}
 	if c, e := r.Cookie("mws-library"); e == nil && c.Value != "" {
 		return c.Value
 	}

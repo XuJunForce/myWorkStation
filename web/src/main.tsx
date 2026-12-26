@@ -27,8 +27,11 @@ import { saveCalloutSetting } from './calloutStyle'
 import {DocumentTitle,type TitleHistoryAction} from './DocumentTitle'
 import {DocumentInfo,charCount} from './DocumentInfo'
 import {DocumentHistory} from './DocumentHistory'
+import {DocumentDraftStore,documentBase,readLegacyDocumentDraft,type DocumentDraft,type DocumentItem,type DocumentPatch} from './documentDrafts'
+import {subscribeDocumentRevisions} from './documentEvents'
+import {applyDocumentContent} from './documentSyncEditor'
 import {FindPanel,FindHighlight} from './FindPanel'
-import {DocumentLayout,ReadingGuard,type PageWidth} from './DocumentLayout'
+import {DocumentLayout,ReadingGuard} from './DocumentLayout'
 import {SelectionToolbar} from './SelectionToolbar'
 import './writingEditor.css'
 import {PageWidthControl} from './PageWidthControl'
@@ -43,7 +46,7 @@ import {SourceFocus} from './SourceFocus'
 import {SourceNest} from './SourceNesting'
 import {BlockControls} from './BlockControls'
 import {CalloutControls} from './CalloutControls'
-import {SourceBlockSelection} from './BlockSelection'
+import {SourceBlockSelection,sourceSelectAll} from './BlockSelection'
 import {SourceBlockMarquee} from './SourceBlockMarquee'
 import {BlockDrag} from './BlockDrag'
 import {SourceFolding} from './SourceFolding'
@@ -77,12 +80,19 @@ import './knowledge.css'
 import './surfaces.css'
 
 
-type Item={topPinned?:boolean;width?:PageWidth;reading?:boolean;catalogueOpen?:boolean;refsHidden?:boolean;icon?:string;cover?:CoverData|null;id:string;kind:'note'|'folder';parent:string;title:string;content?:JSONContent;text:string;revision:number;updated:string;created?:string;order?:number;deleted:boolean;deletedAt?:number;deletedRoot?:string;pinned:boolean;original?:string;warning?:string}
+type Item=DocumentItem
 type View='home'|'folder'|'note'|'starred'|'trash'|'search'
 const empty={type:'doc',content:[{type:'paragraph'}]}
 const pageLibrary=currentLibrary()
-async function api<T>(path:string, options?:RequestInit):Promise<T>{const r=await fetch('/api/'+path,{...options,headers:{...Object.fromEntries(new Headers(options?.headers).entries()),'X-Document-Library':pageLibrary}});const data=await r.json();if(!r.ok)throw new Error(data.error||'请求失败');return data}
+class APIError extends Error{
+ constructor(message:string,readonly status:number,readonly documentConflict?:Item){super(message)}
+}
+async function api<T>(path:string, options?:RequestInit):Promise<T>{const r=await fetch('/api/'+path,{...options,headers:{...Object.fromEntries(new Headers(options?.headers).entries()),'X-Document-Library':pageLibrary}});const data=await r.json();if(!r.ok)throw new APIError(data.error||'请求失败',r.status,data.documentConflict?data.item:undefined);return data}
 const json=(body:unknown,method='POST')=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+const saveEdit=({id,patch,client,sequence,editedAt,base}:DocumentDraft)=>{
+ const request=json({...patch,sync:{client,sequence,editedAt,base}},'PUT')
+ return api<Item>('items/'+id,{...request,headers:{...request.headers,'X-Document-Sync':'1'}})
+}
 const relativeDate=(s:string)=>new Date(s).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const recoveryKey=(id:string)=>'mws-draft-'+(pageLibrary==='default'?'':pageLibrary+'-')+id
 const displayTitle=(item?:Pick<Item,'title'>)=>item?.title.trim()||'未命名文档'
@@ -148,7 +158,10 @@ const syncBrowserUrl=(mode:WorkspaceMode,v:View,actKey='',foldKey='',replace=fal
  }else if(mode==='knowledge')target='/knowledge'
  else if(mode==='dpsk')target='/dpsk'
  else if(mode==='monitor')target='/monitor'
- else if(mode==='agents')target='/agents'
+ else if(mode==='agents'){
+  if(window.location.pathname==='/agents'||window.location.pathname.startsWith('/agents/'))return
+  target='/agents'
+ }
  else{
   if(v==='note'&&actKey)target='/writing/articles/'+actKey
   else if(v==='folder'&&foldKey)target='/writing/folders/'+foldKey
@@ -231,57 +244,186 @@ function App(){
  }
  const refreshMonitor=async(force=false)=>{try{const b=await api<MonitorBoard>('monitor'+(force?'?force=1':''));setMonitorBoard(b)}catch{}}
  useEffect(()=>{void refreshMonitor(false);const iv=setInterval(()=>void refreshMonitor(false),(monitorBoard?.settings.refreshSeconds||10)*1000);return()=>clearInterval(iv)},[monitorBoard?.settings.refreshSeconds])
- const activeRef=useRef(''), timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined), pending=useRef<Record<string,Partial<Item>>>({}), queue=useRef(Promise.resolve()), inputFile=useRef<HTMLInputElement>(null),imageFile=useRef<HTMLInputElement>(null),searchRef=useRef<HTMLInputElement>(null)
+ const activeRef=useRef(''), timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined), pending=useRef(new Map<string,DocumentDraft[]>()), queue=useRef(Promise.resolve()), inputFile=useRef<HTMLInputElement>(null),imageFile=useRef<HTMLInputElement>(null),searchRef=useRef<HTMLInputElement>(null)
+ const [draftStore]=useState(()=>new DocumentDraftStore(pageLibrary))
+ const saveDeadline=useRef(0)
+ const bodyBase=useRef<Pick<Item,'content'|'text'>|undefined>(undefined)
+ const syncingEditor=useRef(false)
  const titleHistory=useRef<(action:TitleHistoryAction)=>void>(null)
  const slashKey=useRef<((event:KeyboardEvent)=>boolean)|null>(null),mentionKey=useRef<((event:KeyboardEvent)=>boolean)|null>(null),creating=useRef(false),attachmentFile=useRef<HTMLInputElement>(null),focusNewNote=useRef('')
  const updateItems=(xs:Item[])=>{itemsRef.current=xs;setItems(xs);updateDocLinksRegistry(xs,docId=>{const target=itemsRef.current.find(x=>x.id===docId);if(target&&!target.deleted)void navigate(target.kind==='folder'?'folder':'note',docId)})}
  const putLocal=(x:Item)=>updateItems([...itemsRef.current.filter(v=>v.id!==x.id),x])
+ const withDrafts=(item:Item)=>Object.assign({...item},...(pending.current.get(item.id)||[]).map(draft=>draft.patch))
+ const acceptItem=(item:Item)=>{
+  const existing=itemsRef.current.find(x=>x.id===item.id)
+  if(!existing||item.revision>=existing.revision)putLocal(withDrafts(item))
+ }
+ const acceptItems=(xs:Item[])=>{
+  const existing=new Map(itemsRef.current.map(item=>[item.id,item]))
+  updateItems(xs.map(item=>{
+   const local=existing.get(item.id)
+   return local&&local.revision>item.revision?local:withDrafts(item)
+  }))
+ }
+ const queueDraft=(draft:DocumentDraft)=>{
+  const drafts=pending.current.get(draft.id)
+  if(drafts)drafts.push(draft)
+  else pending.current.set(draft.id,[draft])
+ }
+ const writeDraft=(draft:DocumentDraft)=>{
+  try{draftStore.write(draft)}catch{setError('无法写入浏览器草稿，自动保存仍会继续。')}
+ }
  const scheduleSave=()=>{
   clearTimeout(timer.current)
-  timer.current=setTimeout(()=>void flush().catch(()=>{}),600)
+  const time=Date.now()
+  if(!saveDeadline.current)saveDeadline.current=time+1500
+  timer.current=setTimeout(()=>void flush().catch(()=>{}),Math.min(600,Math.max(0,saveDeadline.current-time)))
  }
- const persistDraft=(key:string,patch:Partial<Item>)=>{
-  pending.current[key]={...pending.current[key],...patch}
+ const persistDraft=(key:string,patch:DocumentPatch,base?:Partial<Item>)=>{
   const current=itemsRef.current.find(x=>x.id===key)
-  try{localStorage.setItem(recoveryKey(key),JSON.stringify({revision:current?.revision,patch:pending.current[key]}))}catch{setError('无法写入浏览器草稿，自动保存仍会继续。')}
+  if(!current)return
+  const previous={...current,...base}
+  let draft=pending.current.get(key)?.at(-1)
+  if(!draft||draft.sealed){draft=draftStore.make(key,previous,patch);queueDraft(draft)}
+  else draftStore.append(draft,previous,patch)
+  writeDraft(draft)
+  putLocal({...current,...patch})
   setStatus('尚未保存');scheduleSave()
  }
  const updateDocumentCover=(id:string,cover:CoverData|null)=>{
   const item=itemsRef.current.find(x=>x.id===id)
   if(!item||item.deleted)return
-  putLocal({...item,cover})
   persistDraft(id,{cover})
  }
  const flush=():Promise<void>=>{
   clearTimeout(timer.current)
+  saveDeadline.current=0
   const task=queue.current.catch(()=>{}).then(async()=>{
-   for(const key of Object.keys(pending.current)){
-    const patch=pending.current[key],current=itemsRef.current.find(x=>x.id===key);if(!current)continue
-    delete pending.current[key];setStatus('正在保存…')
-    try{
-     const saved=await api<Item>('items/'+key,json({...current,...patch},'PUT'))
-     const newer=pending.current[key]
-     putLocal({...saved,...newer})
-     if(!newer)localStorage.removeItem(recoveryKey(key));else localStorage.setItem(recoveryKey(key),JSON.stringify({revision:saved.revision,patch:newer}))
-     setStatus(Object.keys(pending.current).length?'尚未保存':'已保存到本机');setError('')
-    }catch(e){pending.current[key]={...patch,...pending.current[key]};setStatus('保存失败 · 草稿已保留');setError(String((e as Error).message));throw e}
+   if(!pending.current.size)return
+   setStatus('正在保存…')
+   let failure:unknown
+   let archived=false
+   for(const [key,drafts] of [...pending.current]){
+    for(const draft of [...drafts]){
+     draft.sealed=true
+     writeDraft(draft)
+     const discard=()=>{drafts.shift();if(!drafts.length)pending.current.delete(key)}
+     try{
+      const saved=await saveEdit(draft)
+      discard()
+      acceptItem(saved)
+      try{draftStore.remove(draft)}catch{}
+     }catch(e){
+      if(e instanceof APIError&&(e.documentConflict||e.status===404)){
+       try{draftStore.archive(draft)}catch{failure??=e;break}
+       archived=true
+       discard()
+       if(e.documentConflict)acceptItem(e.documentConflict)
+       setNotice(e.documentConflict?e.message:'文档已删除，未同步的修改已保留为草稿。')
+      }else{failure??=e;break}
+     }
+    }
    }
+   if(failure){setStatus('保存失败 · 草稿已保留');setError((failure as Error).message);throw failure}
+   setStatus(pending.current.size?'尚未保存':archived?'已同步 · 有草稿备份':'已保存到本机');setError('')
   });queue.current=task;return task
  }
- const editor=useEditor({extensions:[EquationClipboard.configure({onError:message=>setNotice(message)}),Equation,Countdown.configure({onFinished:()=>setNotice('倒计时已结束')}),DocLinkNode,SourceHistory,SourceFolding,SourceTextDrag,SourceBlockSelection,SourceBlockMarquee,SourceNest,SourceFocus,SourceCodeBlock,ReadingGuard,FindHighlight,Callout,Column,Columns,Attachment,Video,StarterKit.configure({undoRedo:false,codeBlock:false,trailingNode:{notAfter:['heading','sourceNest']},heading:{levels:[1,2,3,4,5]},link:{openOnClick:false}}),SourceImage.configure({allowBase64:true}),SourceTables,TaskList,TaskItem.configure({nested:true,HTMLAttributes:{'data-type':'taskItem'}}),Placeholder.configure({placeholder:'输入“/”快速插入内容'})],content:empty,onUpdate:({editor})=>{const key=activeRef.current;if(!key)return;const patch={content:editor.getJSON(),text:editor.getText()};const current=itemsRef.current.find(x=>x.id===key);if(current)putLocal({...current,...patch});persistDraft(key,patch)},editorProps:{handleKeyDown:(_view,event)=>{if(editor&&!editor.isEditable){if(event.key==='e'&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();void setReading(false);return true}if(event.key.length===1&&!event.metaKey&&!event.ctrlKey||['Backspace','Delete','Enter','Tab'].includes(event.key)){event.preventDefault();return true}return false}if(mentionKey.current?.(event))return true;return slashKey.current?.(event)||false},attributes:{class:'writing-area','aria-label':'文档正文','aria-keyshortcuts':'Alt+F10',tabindex:'0'},handlePaste:(_view,event)=>{if(editor&&!editor.isEditable)return true;const file=Array.from(event.clipboardData?.files||[]).find(f=>f.type.startsWith('image/'));if(file){event.preventDefault();void addImage(file);return true}return false},handleDrop:(_view,event)=>{if(editor&&!editor.isEditable)return true;const files=Array.from(event.dataTransfer?.files||[]);if(files.length){event.preventDefault();for(const f of files)if(f.type.startsWith('image/'))void addImage(f);return true}return false}}})
+ const editor=useEditor({extensions:[EquationClipboard.configure({
+  onError:message=>setNotice(message),
+  canApplyFeishuImages:()=>!!activeRef.current,
+  downloadFeishuImage:async source=>(await api<{url:string}>('upload/feishu-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(source)})).url,
+ }),Equation,Countdown.configure({onFinished:()=>setNotice('倒计时已结束')}),DocLinkNode,SourceHistory,SourceFolding,SourceTextDrag,SourceBlockSelection,SourceBlockMarquee,SourceNest,SourceFocus,SourceCodeBlock,ReadingGuard,FindHighlight,Callout,Column,Columns,Attachment,Video,StarterKit.configure({undoRedo:false,codeBlock:false,trailingNode:{notAfter:['heading','sourceNest']},heading:{levels:[1,2,3,4,5]},link:{openOnClick:false}}),SourceImage.configure({allowBase64:true}),SourceTables,TaskList,TaskItem.configure({nested:true,HTMLAttributes:{'data-type':'taskItem'}}),Placeholder.configure({placeholder:'输入“/”快速插入内容'})],content:empty,onUpdate:({editor})=>{
+  const key=activeRef.current
+  if(!key||syncingEditor.current)return
+  const patch={content:editor.getJSON(),text:editor.getText()}
+  const base=bodyBase.current
+  bodyBase.current=patch
+  persistDraft(key,patch,base)
+ },editorProps:{handleKeyDown:(_view,event)=>{if(editor&&!editor.isEditable){if(event.key==='e'&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();void setReading(false);return true}if(event.key.length===1&&!event.metaKey&&!event.ctrlKey||['Backspace','Delete','Enter','Tab'].includes(event.key)){event.preventDefault();return true}return false}if(mentionKey.current?.(event))return true;return slashKey.current?.(event)||false},attributes:{class:'writing-area','aria-label':'文档正文','aria-keyshortcuts':'Alt+F10',tabindex:'0'},handlePaste:(_view,event)=>{if(editor&&!editor.isEditable)return true;const file=Array.from(event.clipboardData?.files||[]).find(f=>f.type.startsWith('image/'));if(file){event.preventDefault();void addImage(file);return true}return false},handleDrop:(_view,event)=>{if(editor&&!editor.isEditable)return true;const files=Array.from(event.dataTransfer?.files||[]);if(files.length){event.preventDefault();for(const f of files)if(f.type.startsWith('image/'))void addImage(f);return true}return false}}})
  useLayoutEffect(()=>{if(view==='note'&&active&&focusNewNote.current===active&&editor){focusNewNote.current='';editor.view.focus()}},[view,active,editor])
  const selection=useEditorState({editor,selector:({editor})=>({canUndo:editor?.can().undo(),canRedo:editor?.can().redo(),bold:editor?.isActive('bold'),italic:editor?.isActive('italic'),strike:editor?.isActive('strike'),bullet:editor?.isActive('bulletList'),task:editor?.isActive('taskList'),table:editor?.isActive('table')})})
- useEffect(()=>{api<Item[]>('items').then(xs=>{
-  for(const x of xs){const raw=localStorage.getItem(recoveryKey(x.id));if(!raw)continue;try{const draft=JSON.parse(raw);if(draft.revision===x.revision){Object.assign(x,draft.patch);pending.current[x.id]=draft.patch}else {localStorage.setItem('mws-draft-conflict-'+x.id+'-'+Date.now(),raw);localStorage.removeItem(recoveryKey(x.id));setNotice('发现与当前版本冲突的本地草稿，已单独归档。请下载草稿备份后处理。')}}catch{setNotice('发现无法解析的草稿，请先下载草稿备份。')}}
-  updateItems(xs);setReady(true)
-  if(Object.keys(pending.current).length){setStatus('尚未保存');scheduleSave()}
+ useEffect(()=>{
+  let disposed=false
+  const load=async()=>{
+  const [xs]=await Promise.all([api<Item[]>('items'),draftStore.start()])
+  if(disposed)return
+  try{
+   const {drafts,unreadable}=await draftStore.recover()
+   drafts.forEach(queueDraft)
+   if(unreadable)setNotice('发现无法解析的草稿，可下载草稿备份。')
+  }catch{setNotice('无法读取浏览器草稿。')}
+  for(const x of xs){
+   const key=recoveryKey(x.id)
+   try{
+    if(!localStorage.getItem(key)||!await draftStore.claim('legacy:'+x.id))continue
+    const raw=localStorage.getItem(key)
+    if(!raw)continue
+    const legacy=readLegacyDocumentDraft(raw)
+    const patch=legacy.patch
+    if(JSON.stringify(documentBase(x,patch))!==JSON.stringify(patch)){
+     let base:Partial<Item>|undefined
+     if(legacy.revision===x.revision)base=x
+     else if(legacy.revision>0&&Object.keys(patch).every(field=>['title','text','content','icon','cover'].includes(field))){
+      try{
+       const history=await api<{snapshot:Partial<Item>;entry?:{changes?:string[]}}>(`items/${x.id}/history/${legacy.revision}`)
+       if(legacy.revision>1||history.entry?.changes?.includes('创建文档'))base=history.snapshot
+      }
+      catch(e){if(!(e instanceof APIError)||e.status!==404)throw e}
+     }
+     if(base){
+      const draft=draftStore.make(x.id,base,patch)
+      draftStore.write(draft);queueDraft(draft)
+     }else{
+      localStorage.setItem('mws-draft-conflict-'+x.id+'-'+Date.now(),raw)
+      setNotice('旧草稿缺少可验证的原始版本，已保留为草稿备份。')
+     }
+    }
+    localStorage.removeItem(key)
+   }catch{setNotice('有旧草稿尚未恢复，可下载草稿备份。')}
+  }
+  if(disposed)return
+  acceptItems(xs);setReady(true)
+  if(pending.current.size){setStatus('尚未保存');scheduleSave()}
   const r=initRoute.current
   if(!r.settings && r.mode==='writing'){
-   if(r.view==='note'&&r.key){const found=xs.find(x=>x.id===r.key&&!x.deleted);if(found)void navigate('note',r.key,false)}
-   else if(r.view==='folder'&&r.key){void navigate('folder',r.key,false)}
-   else if(r.view==='starred'||r.view==='trash'){void navigate(r.view,'',false)}
+   if(r.view==='note'&&r.key){const found=xs.find(x=>x.id===r.key&&!x.deleted);if(found)void navigate('note',r.key,false,false)}
+   else if(r.view==='folder'&&r.key){void navigate('folder',r.key,false,false)}
+   else if(r.view==='starred'||r.view==='trash'){void navigate(r.view,'',false,false)}
   }
- }).catch(e=>setError(e.message))},[])
+  }
+  void load().catch(e=>{if(!disposed)setError(e.message)})
+  return()=>{disposed=true;clearTimeout(timer.current);draftStore.close()}
+ },[])
+ useEffect(()=>{
+  if(!ready)return
+  let disposed=false,running=false,latest:Record<string,number>|undefined
+  const reconcile=()=>{
+   if(disposed||running||!latest)return
+   running=true
+   const task=queue.current.catch(()=>{}).then(async()=>{
+    const revisions=latest!;latest=undefined
+    const local=new Map(itemsRef.current.map(item=>[item.id,item.revision]))
+    const changed=Object.keys(revisions).filter(id=>revisions[id]>(local.get(id)||0))
+    const removed=[...local.keys()].some(id=>!Object.hasOwn(revisions,id))
+    if(!changed.length&&!removed)return
+    let item:Item|undefined
+    if(changed.length===1&&!removed){
+     try{item=await api<Item>('items/'+changed[0])}
+     catch(e){if(!(e instanceof APIError)||e.status!==404)throw e}
+    }
+    if(item){if(!disposed)acceptItem(item)}else{
+     const xs=await api<Item[]>('items')
+     if(!disposed)acceptItems(xs)
+    }
+   })
+   queue.current=task
+   void task.catch(()=>{}).finally(()=>{running=false;reconcile()})
+  }
+  const online=()=>{if(pending.current.size)void flush().catch(()=>{})}
+  const disconnect=subscribeDocumentRevisions(pageLibrary,revisions=>{latest=revisions;reconcile()},online)
+  window.addEventListener('online',online)
+  return()=>{disposed=true;disconnect();window.removeEventListener('online',online)}
+ },[ready])
  useLayoutEffect(()=>{if(!settingsOpen){const el=document.querySelector('.document-scroll');if(el)el.scrollTop=settingsScroll.current;if(activeRef.current)editor?.view.focus()}},[settingsOpen])
  const openSettings=async(page:SettingsPage='appearance')=>{
   try{
@@ -308,7 +450,7 @@ function App(){
   setSettingsPage(nextPage)
   syncBrowserUrl(workspaceMode,view,active,folder,false,true,nextPage)
  }
- useEffect(()=>{const handler=(e:BeforeUnloadEvent)=>{if(Object.keys(pending.current).length){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',handler);return()=>window.removeEventListener('beforeunload',handler)},[])
+ useEffect(()=>{const handler=(e:BeforeUnloadEvent)=>{if(pending.current.size){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',handler);return()=>window.removeEventListener('beforeunload',handler)},[])
  useEffect(()=>{
   const onPop=()=>{
    setHistoryTarget(null)
@@ -327,7 +469,7 @@ function App(){
   return()=>window.removeEventListener('popstate',onPop)
  },[])
 
- const navigate=async(next:View,key='',pushHistory=true)=>{try{await flush();setFind(null);setMenu(null);if(next==='note'){const x=itemsRef.current.find(i=>i.id===key);if(!x||x.deleted)return false;activeRef.current='';editor?.commands.setContent(x.content||empty,{emitUpdate:false});editor?.setEditable(!x.reading,false);activeRef.current=key;recordDocumentVisit(key);setActive(key);setFolder(x.parent);if(pushHistory)syncBrowserUrl('writing','note',key,x.parent)}else{activeRef.current='';setActive('');if(next==='folder'){recordDocumentVisit(key);setFolder(key)}if(next==='home')setFolder('');if(pushHistory)syncBrowserUrl('writing',next,'',next==='folder'?key:'')}setView(next);setWorkspaceModeState('writing');return true}catch{return false}}
+ const navigate=async(next:View,key='',pushHistory=true,save=true)=>{try{if(save)await flush();setFind(null);setMenu(null);if(next==='note'){const x=itemsRef.current.find(i=>i.id===key);if(!x||x.deleted)return false;activeRef.current='';editor?.commands.setContent(x.content||empty,{emitUpdate:false});editor?.setEditable(!x.reading,false);bodyBase.current={content:x.content,text:x.text};activeRef.current=key;recordDocumentVisit(key);setActive(key);setFolder(x.parent);if(pushHistory)syncBrowserUrl('writing','note',key,x.parent)}else{activeRef.current='';setActive('');if(next==='folder'){recordDocumentVisit(key);setFolder(key)}if(next==='home')setFolder('');if(pushHistory)syncBrowserUrl('writing',next,'',next==='folder'?key:'')}setView(next);setWorkspaceModeState('writing');return true}catch{return false}}
  const openSearch=()=>{setMenu(null);setSearchOpen(true)}
  const create=async(kind:'note'|'folder',title:string,parent=folder)=>{
   if(creating.current)return
@@ -466,21 +608,28 @@ function App(){
    editor.chain().focus().createParagraphNear().insertContent(saved.type.startsWith('video/')?{type:'localVideo',attrs:{src:saved.url,name:file.name}}:{type:'attachment',attrs:{src:saved.url,name:file.name,size:file.size}}).run()
   }catch(e){setError((e as Error).message)}
  }
- const change=async(key:string,patch:Partial<Item>)=>{
+ const change=async(key:string,patch:DocumentPatch)=>{
+  const item=itemsRef.current.find(x=>x.id===key)
+  if(!item)return
+  // Reserve the operation after flushing the preceding edits from this page.
   await flush()
+  const draft=draftStore.immediate(key,item,patch)
   const task=queue.current.catch(()=>{}).then(async()=>{
-   const x=itemsRef.current.find(i=>i.id===key);if(!x)return
-   const saved=await api<Item>('items/'+key,json({...x,...patch},'PUT'))
-   const newer=pending.current[key]
-   putLocal({...saved,...newer})
-   if(newer)localStorage.setItem(recoveryKey(key),JSON.stringify({revision:saved.revision,patch:newer}))
+   try{acceptItem(await saveEdit(draft))}
+   catch(e){
+    if(e instanceof APIError&&e.documentConflict){
+     acceptItem(e.documentConflict)
+     try{draftStore.archive(draft)}catch{throw new Error('文档已更新，浏览器无法写入草稿备份。')}
+    }
+    throw e
+   }
   })
   queue.current=task;await task
  }
  const setReading=async(reading:boolean)=>{if(modeBusy||!activeRef.current)return;setModeBusy(true);try{await change(activeRef.current,{reading});editor?.setEditable(!reading,false);setFind(null);setMenu(null)}catch(e){setError((e as Error).message)}finally{setModeBusy(false)}}
  const duplicateItems=async(ids:string[],open=false)=>{
   await flush();const revisions=Object.fromEntries(ids.map(id=>[id,itemsRef.current.find(x=>x.id===id)?.revision]))
-  const task=queue.current.catch(()=>{}).then(async()=>{const result=await api<{items:Item[];created:string[]}>('duplicate',json({ids,revisions}));updateItems(result.items.map(x=>({...x,...pending.current[x.id]})));return result.created})
+  const task=queue.current.catch(()=>{}).then(async()=>{const result=await api<{items:Item[];created:string[]}>('duplicate',json({ids,revisions}));acceptItems(result.items);return result.created})
   queue.current=task.then(()=>{});const created=await task;setMenu(null)
   if(open&&created[0]){const item=itemsRef.current.find(x=>x.id===created[0])!;await navigate(item.kind==='folder'?'folder':'note',item.id)}
  }
@@ -493,7 +642,7 @@ function App(){
   const task=queue.current.catch(()=>{}).then(async()=>{
    const item=itemsRef.current.find(x=>x.id===id);if(!item)throw new Error('移动的项目不存在')
    const saved=await api<Item[]>('move',json({id,parent,before,revision:item.revision}))
-   updateItems(saved.map(x=>({...x,...pending.current[x.id]})))
+   acceptItems(saved)
    const opened=saved.find(x=>x.id===activeRef.current);if(opened)setFolder(opened.parent)
   })
   queue.current=task;await task
@@ -501,28 +650,26 @@ function App(){
  const trashDelete=async(ids:string[])=>{
   await flush()
   const res=await api<{items:Item[]}>('trash',json({action:'delete',ids}))
-  updateItems(res.items.map(x=>({...x,...pending.current[x.id]})))
+  acceptItems(res.items)
   const gone=new Set(res.items.filter(x=>x.deleted).map(x=>x.id))
-  if((active&&gone.has(active))||(folder&&view==='folder'&&gone.has(folder)))await navigate('home')
-  setNotice('已移入回收站')
+  if(gone.has(activeRef.current)||(folder&&view==='folder'&&gone.has(folder)))await navigate('home')
  }
  const trashRestore=async(id:string)=>{
   await flush()
   const res=await api<{items:Item[];movedToRoot?:boolean}>('trash',json({action:'restore',ids:[id]}))
-  updateItems(res.items.map(x=>({...x,...pending.current[x.id]})))
+  acceptItems(res.items)
   setNotice(res.movedToRoot?'恢复成功。部分文档由于原位置不存在，已恢复到“我的文档”':'恢复成功')
  }
  const trashPurge=async(id:string)=>{
   await flush()
   const res=await api<{items:Item[]}>('trash',json({action:'purge',ids:[id]}))
-  updateItems(res.items.map(x=>({...x,...pending.current[x.id]})))
+  acceptItems(res.items)
   setNotice('已彻底删除')
  }
  const trashEmpty=async()=>{
   await flush()
   const res=await api<{items:Item[]}>('trash',json({action:'empty'}))
-  updateItems(res.items.map(x=>({...x,...pending.current[x.id]})))
-  setNotice('回收站已清空')
+  acceptItems(res.items)
  }
  const remove=async(x:Item)=>{try{await trashDelete([x.id])}catch(e){setError((e as Error).message)}}
  const requestToggleRefs=(docId:string,show:boolean)=>{
@@ -653,6 +800,29 @@ function App(){
  const backupDrafts=()=>{const drafts:Record<string,string>={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)!;if(k.startsWith('mws-draft-'))drafts[k]=localStorage.getItem(k)!}download(JSON.stringify(drafts,null,2),'myWorkStation-草稿备份.json','application/json')}
  const current=items.find(x=>x.id===active),parent=items.find(x=>x.id===folder),live=items.filter(x=>!x.deleted),notes=live.filter(x=>x.kind==='note')
  const reading=!!current?.reading
+ useLayoutEffect(()=>{
+  if(!editor||!current||current.id!==activeRef.current)return
+  const apply=()=>{
+   if(current.id!==activeRef.current||editor.view.composing)return
+   if(editor.isEditable===reading)editor.setEditable(!reading,false)
+   if(bodyBase.current?.content===current.content&&bodyBase.current?.text===current.text)return
+   syncingEditor.current=true
+   try{
+    applyDocumentContent(editor,current.content||empty)
+    bodyBase.current={content:current.content,text:current.text}
+   }catch{setError('无法显示同步后的正文，可重新打开文档。')}
+   finally{syncingEditor.current=false}
+  }
+  apply()
+  let afterComposition:ReturnType<typeof setTimeout>|undefined
+  const dom=editor.view.dom
+  const onCompositionEnd=()=>{afterComposition=setTimeout(apply,20)}
+  dom.addEventListener('compositionend',onCompositionEnd)
+  return()=>{clearTimeout(afterComposition);dom.removeEventListener('compositionend',onCompositionEnd)}
+ },[editor,current,reading])
+ useEffect(()=>{
+  if(ready&&active&&(!current||current.deleted))void navigate('home','',true,false)
+ },[ready,active,current?.deleted,current?.id])
  useEffect(()=>{clearTimeout(linkHoverTimer.current);setLinkPanelState(null);setLinkHoverState(null);setMentionState(null);setEmojiPickerState(null);mentionDismissed.current=''},[active,reading,workspaceMode])
  const title=view==='home'?'我的文档':view==='starred'?'收藏':view==='trash'?'回收站':view==='search'?'搜索文档':parent?.title||'我的文档'
  const menuItem=menu?.target==='document'?current:menu?.target==='library'?(current||(view==='folder'?parent:undefined)):items.find(x=>x.id===menu?.target)
@@ -667,14 +837,12 @@ function App(){
   await flush()
   const task=queue.current.then(async()=>{
    const saved=await api<Item>(`items/${id}/history/${version}/restore`,json({revision}))
-   const draft=pending.current[id]
-   putLocal({...saved,...draft})
-   if(activeRef.current===id){
-    if(!draft?.content)editor?.commands.setContent(saved.content||empty,{emitUpdate:false})
-    editor?.setEditable(!saved.reading,false)
+   acceptItem(saved)
+   if(activeRef.current===id&&!pending.current.get(id)?.some(draft=>draft.patch.content)){
+    editor?.commands.setContent(saved.content||empty,{emitUpdate:false})
+    bodyBase.current={content:saved.content,text:saved.text}
    }
-   if(draft){try{localStorage.setItem(recoveryKey(id),JSON.stringify({revision:saved.revision,patch:draft}))}catch{}}
-   setStatus(Object.keys(pending.current).length?'尚未保存':'已保存到本机')
+   setStatus(pending.current.size?'尚未保存':'已保存到本机')
   })
   queue.current=task
   await task
@@ -764,7 +932,7 @@ function App(){
  ):null}
  <main onKeyDown={event=>{if(!reading||!(event.target as Element).closest('.document-frame')||event.nativeEvent.isComposing)return;if(!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&event.key==='e'){event.preventDefault();void setReading(false)}else if(!event.metaKey&&!event.ctrlKey&&(event.key.length===1||['Backspace','Delete','Enter','Tab'].includes(event.key))){event.preventDefault()}}} className={workspaceMode!=='writing'?'':(['home','folder','starred','trash'].includes(view)?'native-library-page':reading?'editor-reading':'')}>
  <DpskWorkspace active={workspaceMode==='dpsk'} dark={dark}/>
- <KnowledgeWorkspace active={workspaceMode==='knowledge'} dark={dark} articles={items}/>
+ <KnowledgeWorkspace active={workspaceMode==='knowledge'} dark={dark} articles={items} articlesReady={ready}/>
  {workspaceMode==='knowledge'||workspaceMode==='dpsk'?null:workspaceMode==='monitor'?(monitorExplore?<MetricExplorer board={monitorBoard} sidebar={sidebar} onToggleSidebar={()=>{setMenu(null);setSidebar(!sidebar)}} onBack={closeMonitorExplorer} onRefresh={()=>refreshMonitor(true)} onAskAgent={prompt=>{setAgentPrompt(prompt);setMonitorExplore(false);setWorkspaceMode('agents')}}/>:<MonitorView board={monitorBoard} sidebar={sidebar} activeGroup={monitorGroup} selectedWidgetId={selectedMonitorMetricId} onSelectWidgetDetail={id => { if (id) openMonitorExplorer([id]); else setSelectedMonitorMetricId(null) }} onSelectGroup={setMonitorGroup} onToggleSidebar={()=>{setMenu(null);setSidebar(!sidebar)}} onRefresh={()=>refreshMonitor(true)} onUpdateWidget={async(id,patch)=>{const b=await api<MonitorBoard>('monitor/widgets/'+id,json(patch,'PUT'));setMonitorBoard(b)}} onCreateWidget={async payload=>{const b=await api<MonitorBoard>('monitor/widgets',json(payload,'POST'));setMonitorBoard(b)}} onDeleteWidget={async id=>{const b=await api<MonitorBoard>('monitor/widgets/'+id,{method:'DELETE'});setMonitorBoard(b)}} onCreateGroup={async name=>{const b=await api<MonitorBoard>('monitor/groups',json({name},'POST'));setMonitorBoard(b)}} onRenameGroup={async(id,name)=>{const b=await api<MonitorBoard>('monitor/groups/'+id,json({name},'PUT'));setMonitorBoard(b)}} onDeleteGroup={async id=>{const b=await api<MonitorBoard>('monitor/groups/'+id,{method:'DELETE'});setMonitorBoard(b);setMonitorGroup('all')}} onAskAgentWithMetric={w => { setAgentPrompt(`监控指标【${w.name}】当前为 ${w.value}${w.unit}，请分析`); setWorkspaceMode('agents') }} onOpenExplorer={openMonitorExplorer}/>):workspaceMode==='agents'?<AgentHubView sidebar={sidebar} onToggleSidebar={()=>{setMenu(null);setSidebar(!sidebar)}} board={monitorBoard} onOpenMonitor={grp=>{if(grp)setMonitorGroup(grp);setWorkspaceMode('monitor')}} initialPrompt={agentPrompt} onClearInitialPrompt={()=>setAgentPrompt('')}/>:<>
  {view==='note'&&<header className="topbar writing-topbar"><div className="writing-breadcrumbs"><button aria-label="切换侧栏" title="切换侧栏" aria-expanded={sidebar} aria-controls="workspace-sidebar" onClick={()=>{setMenu(null);setSidebar(!sidebar)}}>{sidebar?<PanelLeftClose size={18}/>:<PanelLeftOpen size={18}/>}</button><button className="breadcrumb" onClick={()=>void navigate('home')}>我的文档</button>{parent&&<><ChevronRight size={13}/><button className="breadcrumb" onClick={()=>void navigate('folder',parent.id)}>{displayTitle(parent)}</button></>}<ChevronRight size={13}/><span className="crumb-current">{displayTitle(current)}</span></div><div className="top-actions">
   {current&&<button type="button" className="mode-trigger" data-document-menu-trigger aria-label="文档模式" aria-description={reading?'当前为阅读模式':'当前为编辑模式'} aria-haspopup="dialog" aria-expanded={menu?.target==='mode'} disabled={modeBusy} onClick={event=>openMore(event,'mode')}>
@@ -785,7 +953,7 @@ function App(){
   [ImagePlus,'插入图片',()=>imageFile.current?.click(),false],[Table2,'插入表格',()=>editor?.chain().focus().createParagraphNear().insertTable({rows:3,cols:3}).run(),selection?.table],
   [Undo2,'撤销',()=>editor?.chain().focus().undo().run(),false],[Redo2,'重做',()=>editor?.chain().focus().redo().run(),false]
  ].map(([Icon,label,fn,on])=><button key={String(label)} aria-label={String(label)} title={String(label)} disabled={label==='撤销'?!selection?.canUndo:label==='重做'?!selection?.canRedo:false} className={on?'active':''} onClick={fn as ()=>void}>{React.createElement(Icon as typeof Bold,{size:17})}</button>)}</SelectionToolbar>}
- {find&&editor&&<FindPanel readOnly={reading} editor={editor} title={current.title} onTitle={title=>{putLocal({...itemsRef.current.find(x=>x.id===active)!,title});persistDraft(active,{title})}} replace={find.replace} token={find.token} onClose={()=>setFind(null)}/>}
+ {find&&editor&&<FindPanel readOnly={reading} editor={editor} title={current.title} onTitle={title=>persistDraft(active,{title})} replace={find.replace} token={find.token} onClose={()=>setFind(null)}/>}
  <DocumentLayout
   editor={editor!} title={current.title} id={current.id} width={current.width}
   standardWidth={themeWidths[prefs.theme]} catalogueOpen={current.catalogueOpen}
@@ -810,8 +978,6 @@ function App(){
     reading={reading}
     onAddIcon={anchorEl=>{
      const icon=pickRandomEmoji()
-     const base=itemsRef.current.find(x=>x.id===current.id)||current
-     putLocal({...base,icon})
      persistDraft(current.id,{icon})
      const rect=anchorEl.getBoundingClientRect()
      setEmojiPickerState({
@@ -820,13 +986,9 @@ function App(){
       y:rect.bottom+6,
       currentEmoji:icon,
       onSelect:ch=>{
-       const latest=itemsRef.current.find(x=>x.id===current.id)||current
-       putLocal({...latest,icon:ch})
        persistDraft(current.id,{icon:ch})
       },
       onRemove:()=>{
-       const latest=itemsRef.current.find(x=>x.id===current.id)||current
-       putLocal({...latest,icon:''})
        persistDraft(current.id,{icon:''})
       }
      })
@@ -842,18 +1004,14 @@ function App(){
       y:rect.bottom+6,
       currentEmoji:current.icon,
       onSelect:ch=>{
-       const latest=itemsRef.current.find(x=>x.id===current.id)||current
-       putLocal({...latest,icon:ch})
        persistDraft(current.id,{icon:ch})
       },
       onRemove:()=>{
-       const latest=itemsRef.current.find(x=>x.id===current.id)||current
-       putLocal({...latest,icon:''})
        persistDraft(current.id,{icon:''})
       }
      })
     }}>{current.icon}</button>}
-    <DocumentTitle key={current.id} value={current.title} readOnly={reading} historyRef={titleHistory} onChange={title=>{const latest=itemsRef.current.find(x=>x.id===active);if(latest)putLocal({...latest,title});persistDraft(active,{title})}}/>
+    <DocumentTitle key={current.id} value={current.title} readOnly={reading} historyRef={titleHistory} onChange={title=>persistDraft(active,{title})} onSelectAllDoc={()=>{if(editor){editor.commands.focus();editor.view.dispatch(editor.state.tr.setSelection(sourceSelectAll(editor.state)).setMeta('addToHistory',false))}}}/>
    </div>
   </div>
   {current.warning&&<div className="import-warning">{current.warning}{current.original&&<a href={'/api/originals/'+current.original}>下载 XML 原文件 <ArrowUpRight size={13}/></a>}</div>}
@@ -869,7 +1027,7 @@ function App(){
    }}
    onRequestHideRefs={()=>requestToggleRefs(current.id,false)}
   />
- </DocumentLayout><footer className="editor-footer"><span /><span><button role="switch" aria-checked={companionOpen} aria-label="协作与联动抽屉" onClick={()=>setCompanionOpen(v=>!v)}><MessageSquareText size={14}/></button><span className="save-status" aria-live="polite" style={{display:'none'}}>{status}</span><button className="shortcut-help-toggle" aria-label="查看快捷键" title={shortcutHint('ToggleShortcuts')} onClick={()=>setShortcutHelp(v=>!v)}>?</button></span></footer></section>{companionOpen&&<CompanionDrawer activeTab={companionTab} onTabChange={setCompanionTab} onClose={()=>setCompanionOpen(false)} docId={current.id} docTitle={displayTitle(current)} selectedText={editor?editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to,' '):''} comments={comments} onAddComment={addComment} board={monitorBoard} onOpenMonitor={grp=>{if(grp)setMonitorGroup(grp);setWorkspaceMode('monitor')}} onOpenAgentHub={prompt=>{if(prompt)setAgentPrompt(prompt);setWorkspaceMode('agents')}}/>}{shortcutHelp&&<ShortcutHelp onClose={()=>setShortcutHelp(false)}/>}</div></>:view!=='trash'?<HomeView items={items} extensions={editor?.options.extensions||[]} view={view==='folder'?'folder':view==='starred'?'starred':'home'} folder={folder} sidebar={sidebar} onToggleSidebar={()=>{setMenu(null);setSidebar(!sidebar)}} onNavigate={navigate} onSearch={openSearch} onCreate={askCreate} onImport={event=>openImportMenu(event,view==='folder'?folder:'')} onMore={openMore} onMove={async(ids,parent)=>{for(const id of ids)await moveInTree(id,parent)}} onRequestMove={openMove} onCopy={ids=>duplicateItems(ids)} onDelete={async ids=>{await trashDelete(ids)}}/>:<TrashView items={items} sidebarCollapsed={!sidebar} onExpandSidebar={()=>setSidebar(true)} onOpenSearch={openSearch} onDirectRestore={id=>act(()=>trashRestore(id))} onRequestRestore={id=>setConfirmState({kind:'restore',id})} onRequestPurge={id=>setConfirmState({kind:'purge',id})} onRequestEmptyTrash={()=>setConfirmState({kind:'empty_trash'})}/>}
+ </DocumentLayout><footer className="editor-footer"><span /><span><button role="switch" aria-checked={companionOpen} aria-label="协作与联动抽屉" onClick={()=>setCompanionOpen(v=>!v)}><MessageSquareText size={14}/></button><span className="save-status" aria-live="polite" style={{display:'none'}}>{status}</span><button className="shortcut-help-toggle" aria-label="查看快捷键" title={shortcutHint('ToggleShortcuts')} onClick={()=>setShortcutHelp(v=>!v)}>?</button></span></footer></section>{companionOpen&&<CompanionDrawer activeTab={companionTab} onTabChange={setCompanionTab} onClose={()=>setCompanionOpen(false)} docId={current.id} docTitle={displayTitle(current)} selectedText={editor?editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to,' '):''} comments={comments} onAddComment={addComment} board={monitorBoard} onOpenMonitor={grp=>{if(grp)setMonitorGroup(grp);setWorkspaceMode('monitor')}} onOpenAgentHub={prompt=>{if(prompt)setAgentPrompt(prompt);setWorkspaceMode('agents')}}/>}{shortcutHelp&&<ShortcutHelp onClose={()=>setShortcutHelp(false)}/>}</div></>:view!=='trash'?<HomeView items={items} openMenuId={menu?.target} extensions={editor?.options.extensions||[]} view={view==='folder'?'folder':view==='starred'?'starred':'home'} folder={folder} sidebar={sidebar} onToggleSidebar={()=>{setMenu(null);setSidebar(!sidebar)}} onNavigate={navigate} onSearch={openSearch} onCreate={askCreate} onImport={event=>openImportMenu(event,view==='folder'?folder:'')} onMore={openMore} onMove={async(ids,parent)=>{for(const id of ids)await moveInTree(id,parent)}} onRequestMove={openMove} onCopy={ids=>duplicateItems(ids)} onDelete={async ids=>{await trashDelete(ids)}}/>:<TrashView items={items} sidebarCollapsed={!sidebar} onExpandSidebar={()=>setSidebar(true)} onOpenSearch={openSearch} onDirectRestore={id=>act(()=>trashRestore(id))} onRequestRestore={id=>setConfirmState({kind:'restore',id})} onRequestPurge={id=>setConfirmState({kind:'purge',id})} onRequestEmptyTrash={()=>setConfirmState({kind:'empty_trash'})}/>}
  </>}
  </main>{menu&&<MoreMenu className={menu.target==='mode'?'mode-menu':'document-menu-source'} anchor={menu} onClose={()=>setMenu(null)}>
  {menu.target==='mode'&&<>{[false,true].map(on=><button key={String(on)} aria-pressed={reading===on} disabled={modeBusy} onClick={()=>void setReading(on)}>{on?<Eye size={16}/>:<Pencil size={16}/>}<span>{on?'阅读':'编辑'}<small>{on?'仅查看或评论文档':'可编辑文档'}</small></span>{reading===on&&<Check size={14}/>}</button>)}</>}
@@ -973,4 +1131,26 @@ function App(){
  {dialog&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setDialog(null)}}><form className="modal" onSubmit={e=>{e.preventDefault();if(busy)return;const form=e.currentTarget;const value=String(new FormData(form).get('value')||'').trim();setBusy(true);dialog.submit(value).then(()=>setDialog(null)).catch(e=>setError(e.message)).finally(()=>setBusy(false))}}><h2>{dialog.title}</h2><input name="value" aria-label={dialog.title} defaultValue={dialog.value} autoFocus maxLength={dialog.title.includes('链接')?2000:200} onFocus={e=>e.target.select()}/><div><button type="button" className="secondary" disabled={busy} onClick={()=>setDialog(null)}>取消</button><button className="primary" disabled={busy}>{busy?'正在处理…':'确定'}</button></div></form></div>}
  </div>
 }
-createRoot(document.getElementById('root')!).render(location.pathname.startsWith('/join/') ? <JoinWorkspace/> : <App/> )
+class RootErrorBoundary extends React.Component<{children: React.ReactNode}, {error: Error | null}> {
+  state = { error: null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidCatch(error: Error) {
+    console.error("RootErrorBoundary caught:", error)
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{color:'#ff6b6b',padding:24,fontFamily:'monospace',whiteSpace:'pre-wrap',background:'#241414'}}>
+          {(this.state.error as Error).message}
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+createRoot(document.getElementById('root')!).render(
+  <RootErrorBoundary>
+    {location.pathname.startsWith('/join/') ? <JoinWorkspace/> : <App/> }
+  </RootErrorBoundary>
+)

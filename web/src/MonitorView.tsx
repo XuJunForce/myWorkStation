@@ -26,8 +26,6 @@ import {
   ChevronDown,
   MoreHorizontal,
   GripVertical,
-  Maximize2,
-  RotateCcw,
   LineChart
 } from 'lucide-react'
 import './monitor.css'
@@ -304,10 +302,6 @@ export function MonitorView({
   const [resizingId, setResizingId] = useState<string | null>(null)
   const [resizingDims, setResizingDims] = useState<{ width: number; height: number } | null>(null)
 
-  // Popover sizing states
-  const [sizePopoverId, setSizePopoverId] = useState<string | null>(null)
-  const [popoverWidth, setPopoverWidth] = useState<number>(380)
-  const [popoverHeight, setPopoverHeight] = useState<number>(220)
   const wasDraggingRef = useRef(false)
 
   // Open standalone metric explorer directly
@@ -383,7 +377,7 @@ export function MonitorView({
     if (
       target &&
       target.closest(
-        'button, input, textarea, select, a, .widget-resize-handle, .widget-size-popover'
+        'button, input, textarea, select, a, .widget-resize-handle'
       )
     ) {
       return
@@ -600,72 +594,6 @@ export function MonitorView({
 
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseup', onMouseUp)
-  }
-
-  const openSizePopover = (w: MonitorWidget, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (sizePopoverId === w.id) {
-      setSizePopoverId(null)
-      return
-    }
-    const currentW =
-      localSizes[w.id]?.width ??
-      (w.meta?.width
-        ? parseInt(w.meta.width, 10)
-        : w.meta?.customW
-        ? parseInt(w.meta.customW, 10)
-        : undefined)
-    const currentH =
-      localSizes[w.id]?.height ??
-      (w.meta?.height
-        ? parseInt(w.meta.height, 10)
-        : w.meta?.customH
-        ? parseInt(w.meta.customH, 10)
-        : undefined)
-
-    const cardEl = document.querySelector<HTMLElement>(`[data-widget-id="${w.id}"]`)
-    const rect = cardEl?.getBoundingClientRect()
-    setPopoverWidth(clampWidth(currentW ?? (rect ? rect.width : 380)))
-    setPopoverHeight(clampHeight(currentH ?? (rect ? rect.height : 220)))
-    setSizePopoverId(w.id)
-  }
-
-  const applyPopoverSize = async (widgetId: string) => {
-    const w = clampWidth(popoverWidth)
-    const h = clampHeight(popoverHeight)
-    setLocalSizes(prev => ({
-      ...prev,
-      [widgetId]: { width: w, height: h }
-    }))
-    setSizePopoverId(null)
-    try {
-      await onUpdateWidget(widgetId, {
-        meta: {
-          width: String(w),
-          height: String(h),
-          customW: String(w),
-          customH: String(h)
-        }
-      })
-    } catch (err) {
-      setErrorMsg((err as Error).message)
-    }
-  }
-
-  const resetCardSize = async (widgetId: string) => {
-    setLocalSizes(prev => {
-      const next = { ...prev }
-      delete next[widgetId]
-      return next
-    })
-    setSizePopoverId(null)
-    try {
-      await onUpdateWidget(widgetId, {
-        meta: { width: '', height: '', customW: '', customH: '' }
-      })
-    } catch (err) {
-      setErrorMsg((err as Error).message)
-    }
   }
 
   const handleDeleteGroup = async (gid: string) => {
@@ -1115,14 +1043,13 @@ export function MonitorView({
                     }`}
                     onMouseDown={e => startCardDrag(e, w)}
                     onClick={e => {
-                      if (wasDraggingRef.current || draggingCard || renamingId || resizingId || sizePopoverId) return
+                      if (wasDraggingRef.current || draggingCard || renamingId || resizingId) return
                       const target = e.target as HTMLElement
                       if (
                         target.closest('button') ||
                         target.closest('input') ||
                         target.closest('.widget-resize-handle') ||
-                        target.closest('.widget-drag-handle') ||
-                        target.closest('.widget-size-popover')
+                        target.closest('.widget-drag-handle')
                       ) {
                         return
                       }
@@ -1207,15 +1134,6 @@ export function MonitorView({
                         <button
                           type="button"
                           className="widget-icon-btn"
-                          title="调整卡片尺寸（以 10px 步进）"
-                          aria-label={`调整 ${w.name} 尺寸`}
-                          onClick={e => openSizePopover(w, e)}
-                        >
-                          <Maximize2 size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="widget-icon-btn"
                           title="配置指标阈值与命名"
                           aria-label={`配置 ${w.name}`}
                           onClick={() => openEditModal(w)}
@@ -1224,167 +1142,6 @@ export function MonitorView({
                         </button>
                       </div>
                     </div>
-
-                    {/* Size Popover (quantized to 10px steps) */}
-                    {sizePopoverId === w.id && (
-                      <div
-                        className="widget-size-popover"
-                        onClick={e => e.stopPropagation()}
-                        onMouseDown={e => e.stopPropagation()}
-                      >
-                        <div className="widget-size-popover-header">
-                          <span>卡片尺寸（10px 步进）</span>
-                          <button
-                            type="button"
-                            className="widget-size-close-btn"
-                            aria-label="关闭尺寸设置"
-                            onClick={() => setSizePopoverId(null)}
-                          >
-                            <X size={12} />
-                          </button>
-                        </div>
-
-                        <div className="widget-size-field">
-                          <div className="widget-size-field-label">
-                            <span>宽度</span>
-                            <span className="widget-size-val">{popoverWidth} px</span>
-                          </div>
-                          <div className="widget-size-stepper-row">
-                            <button
-                              type="button"
-                              className="widget-size-step-btn"
-                              onClick={() => setPopoverWidth(clampWidth(popoverWidth - 10))}
-                              title="减少 10px"
-                            >
-                              -10
-                            </button>
-                            <input
-                              type="number"
-                              step={10}
-                              min={240}
-                              max={1400}
-                              value={popoverWidth}
-                              aria-label="卡片宽度"
-                              onChange={e =>
-                                setPopoverWidth(roundToTen(Number(e.target.value) || 240))
-                              }
-                              className="widget-size-number-input"
-                            />
-                            <button
-                              type="button"
-                              className="widget-size-step-btn"
-                              onClick={() => setPopoverWidth(clampWidth(popoverWidth + 10))}
-                              title="增加 10px"
-                            >
-                              +10
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="widget-size-field">
-                          <div className="widget-size-field-label">
-                            <span>高度</span>
-                            <span className="widget-size-val">{popoverHeight} px</span>
-                          </div>
-                          <div className="widget-size-stepper-row">
-                            <button
-                              type="button"
-                              className="widget-size-step-btn"
-                              onClick={() => setPopoverHeight(clampHeight(popoverHeight - 10))}
-                              title="减少 10px"
-                            >
-                              -10
-                            </button>
-                            <input
-                              type="number"
-                              step={10}
-                              min={160}
-                              max={800}
-                              value={popoverHeight}
-                              aria-label="卡片高度"
-                              onChange={e =>
-                                setPopoverHeight(roundToTen(Number(e.target.value) || 160))
-                              }
-                              className="widget-size-number-input"
-                            />
-                            <button
-                              type="button"
-                              className="widget-size-step-btn"
-                              onClick={() => setPopoverHeight(clampHeight(popoverHeight + 10))}
-                              title="增加 10px"
-                            >
-                              +10
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="widget-size-presets">
-                          <div className="widget-size-presets-label">快速预设（10的倍数）</div>
-                          <div className="widget-size-presets-chips">
-                            <button
-                              type="button"
-                              className="widget-size-chip"
-                              onClick={() => {
-                                setPopoverWidth(320)
-                                setPopoverHeight(180)
-                              }}
-                            >
-                              紧凑 320×180
-                            </button>
-                            <button
-                              type="button"
-                              className="widget-size-chip"
-                              onClick={() => {
-                                setPopoverWidth(380)
-                                setPopoverHeight(220)
-                              }}
-                            >
-                              标准 380×220
-                            </button>
-                            <button
-                              type="button"
-                              className="widget-size-chip"
-                              onClick={() => {
-                                setPopoverWidth(560)
-                                setPopoverHeight(220)
-                              }}
-                            >
-                              加宽 560×220
-                            </button>
-                            <button
-                              type="button"
-                              className="widget-size-chip"
-                              onClick={() => {
-                                setPopoverWidth(780)
-                                setPopoverHeight(240)
-                              }}
-                            >
-                              通栏 780×240
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="widget-size-popover-actions">
-                          <button
-                            type="button"
-                            className="widget-size-reset-btn"
-                            onClick={() => resetCardSize(w.id)}
-                            title="恢复默认大小"
-                          >
-                            <RotateCcw size={12} />
-                            <span>重置默认</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="monitor-btn primary"
-                            style={{ height: 26, fontSize: 12, padding: '0 10px' }}
-                            onClick={() => applyPopoverSize(w.id)}
-                          >
-                            确定
-                          </button>
-                        </div>
-                      </div>
-                    )}
 
                     <div
                       className="widget-value-row clickable"

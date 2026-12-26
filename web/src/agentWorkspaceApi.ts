@@ -66,6 +66,15 @@ export type AgentMessage = {
   created: string
 }
 export type TaskStatus = 'todo' | 'in_progress' | 'waiting' | 'paused' | 'blocked' | 'in_review' | 'done' | 'closed'
+export type CreateAgentTask = {
+  requestId: string
+  channel: string
+  title: string
+  description: string
+  status: 'todo' | 'in_progress' | 'paused'
+  assignee: string
+  requireApproval: boolean
+}
 export type AgentTask = {
   id: string
   number: number
@@ -85,6 +94,7 @@ export type AgentTask = {
   createdBy: string
   source: string
   requireApproval: boolean
+  followed?: boolean
   approval?: { state: 'pending' | 'approved' | 'rejected'; reason: string; note?: string; requested: string; decided?: string }
   hops: number
   handoffs: string[]

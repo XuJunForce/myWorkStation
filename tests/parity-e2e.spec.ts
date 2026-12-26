@@ -264,4 +264,5 @@ test('1:1 Trash View table, subtree grouping, restore and empty confirmation', a
   // Verify empty trash state
   await expect(page.locator('.qm-trash-empty-state')).toBeVisible()
   await expect(page.locator('.qm-trash-empty-state')).toContainText('回收站暂无内容')
+  await expect(page.getByText('回收站已清空', { exact: true })).toHaveCount(0)
 })

@@ -28,7 +28,9 @@ test('Quiet.md table shortcut creates plain 100px columns and Tab moves to the n
 
  const firstRow=table.locator('tr').first()
  await firstRow.hover()
- await page.getByRole('button',{name:'选择第 1 行',exact:true}).click()
+ const firstRail=page.getByRole('button',{name:'选择第 1 行',exact:true})
+ await firstRail.press('Enter')
+ await expect(table.locator('.selectedCell')).toHaveCount(3)
  await page.getByRole('button',{name:'选择第 4 行',exact:true}).click({modifiers:['Shift']})
  await expect(table.locator('.selectedCell')).toHaveCount(12)
  await page.keyboard.press('Backspace')
@@ -37,14 +39,18 @@ test('Quiet.md table shortcut creates plain 100px columns and Tab moves to the n
  await expect(table.locator('.selectedCell')).toHaveCount(12)
  await page.keyboard.press('Escape')
  await expect(table.locator('.selectedCell')).toHaveCount(0)
+ await firstRow.hover()
+ await page.getByRole('button',{name:'在第 1 行前插入行',exact:true}).press('Space')
+ await expect(table.locator('tr')).toHaveCount(5)
  await expect(page.locator('.editor-footer .save-status')).toHaveText('已保存到本机')
 })
 
-test('dark table keeps visible headers and XML formatting while pinned and horizontally scrolled',async({page},testInfo)=>{
- await page.setViewportSize({width:1200,height:940})
+test('wide dark table uses the page margin and keeps its formatting while pinned and scrolled',async({page},testInfo)=>{
+ await page.setViewportSize({width:1800,height:940})
  await page.emulateMedia({colorScheme:'dark'})
  await page.goto('/')
- const rows=Array.from({length:32},(_,i)=>`<tr><td><p>${i+1}</p></td><td><p>条目</p></td><td><p>状态</p></td><td><p>说明</p></td></tr>`).join('')
+ const richCell='<p><strong>条目说明</strong></p><p>这一段和前一段保留独立的间距。</p><callout emoji="💡" background-color="light-orange"><p>按条目核对</p><p>标注后续动作</p></callout><ul><li>准备事项<ul><li>检查记录</li></ul></li></ul>'
+ const rows=Array.from({length:32},(_,i)=>`<tr><td><p>${i+1}</p></td><td><p>条目</p></td><td><p>状态</p></td><td>${i===0?richCell:'<p>说明</p>'}</td></tr>`).join('')
  const xml=`<title>表格视觉验收</title><h2>文档结构</h2><table><colgroup><col width="120px" span="2"/><col width="185px"/><col width="450px"/></colgroup><thead><tr><td colspan="2"><p align="center">序号与条目</p></td><th background-color="light-blue"><p><span text-color="blue">标记</span></p></th><th><p>说明</p></th></tr></thead><tbody>${rows}</tbody></table><p>表格后正文</p>`
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'表格视觉验收.xml',mimeType:'application/xml',buffer:Buffer.from(xml)})
  const wrapper=page.locator('.writing-area .tableWrapper'),table=wrapper.locator('table')
@@ -54,13 +60,59 @@ test('dark table keeps visible headers and XML formatting while pinned and horiz
  await expect(head.locator('p')).toHaveCSS('text-align','center')
  await expect(colored.locator('span')).toHaveAttribute('data-text-color','blue')
  const originalFill=await colored.evaluate(el=>getComputedStyle(el).backgroundColor)
- await expect(head).toHaveCSS('background-color','rgb(54, 54, 54)')
- await expect(table.locator('td').first()).toHaveCSS('background-color','rgb(36, 36, 36)')
+ await expect(head).toHaveCSS('background-color','rgb(43, 43, 43)')
+ await expect(head).toHaveCSS('box-shadow',/inset/)
+ await expect(table.locator('td').first()).toHaveCSS('background-color','rgb(33, 33, 33)')
+ const rich=table.locator('td').filter({hasText:'条目说明'})
+ await expect(rich.locator(':scope > p').first()).toHaveCSS('margin-top','0px')
+ await expect(rich.locator(':scope > p').first()).not.toHaveCSS('margin-bottom','0px')
+ await expect(rich.locator('.callout-body > p')).toHaveCount(2)
+ await expect(rich.locator('ul ul li')).toHaveText('检查记录')
+ await expect.poll(()=>wrapper.evaluate(el=>({
+  fits:el.scrollWidth===el.clientWidth,
+  extendsPastText:el.getBoundingClientRect().right>el.closest('.writing-area')!.getBoundingClientRect().right,
+  insidePane:el.getBoundingClientRect().right<el.closest('.document-scroll')!.getBoundingClientRect().right,
+ }))).toEqual({fits:true,extendsPastText:true,insidePane:true})
  await head.hover()
  const secondRail=page.getByRole('button',{name:'选择第 2 列',exact:true})
  await expect(secondRail).toHaveCSS('width','120px')
+ expect(await secondRail.evaluate(el=>getComputedStyle(el,'::before').height)).toBe('10px')
+ expect(await page.getByRole('button',{name:'选择第 1 行',exact:true}).evaluate(el=>getComputedStyle(el,'::before').width)).toBe('10px')
  await page.screenshot({path:testInfo.outputPath('dark-table.png')})
- await page.getByRole('button',{name:'在第 2 列前插入列',exact:true}).click()
+ await page.setViewportSize({width:1200,height:940})
+ await expect.poll(()=>wrapper.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeGreaterThan(0)
+ const append=page.getByRole('button',{name:'在表格末尾新增列',exact:true})
+ await expect(append).toBeInViewport({ratio:1})
+ await append.hover()
+ const tip=page.getByRole('tooltip',{name:'插入列',exact:true})
+ const pin=append.locator('.table-insert-pin'),guide=page.locator('.table-insert-guide')
+ await expect(tip).toBeVisible()
+ await expect(pin).toHaveAttribute('viewBox','0 0 22 24')
+ await expect(pin.locator('path').first()).toHaveCSS('fill','rgb(51, 112, 255)')
+ await expect(guide).toHaveCSS('background-color','rgb(63, 123, 255)')
+ await expect(guide).toHaveCSS('width','2px')
+ const pinBox=(await pin.boundingBox())!,guideBox=(await guide.boundingBox())!,tipBox=(await tip.boundingBox())!
+ expect(Math.abs(pinBox.x+pinBox.width/2-guideBox.x-guideBox.width/2)).toBeLessThan(1)
+ expect(tipBox.y+tipBox.height).toBeLessThan(pinBox.y)
+ expect(guideBox.height).toBeGreaterThan(200)
+ await page.screenshot({path:testInfo.outputPath('dark-table-append.png'),animations:'disabled'})
+ await append.press('Enter')
+ await expect(tip).toHaveCount(0)
+ await expect(table.locator('col')).toHaveCount(5)
+ await expect(table.locator('th').last()).toHaveAttribute('colwidth','100')
+ await expect.poll(()=>wrapper.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0)
+ await expect.poll(()=>wrapper.evaluate(el=>el.scrollWidth-el.clientWidth-el.scrollLeft)).toBeLessThan(1)
+ expect(await table.locator('th').last().evaluate(el=>el.contains(getSelection()?.anchorNode??null))).toBe(true)
+ await page.keyboard.press('ControlOrMeta+Z')
+ await expect(table.locator('col')).toHaveCount(4)
+ await wrapper.evaluate(el=>{el.scrollLeft=0})
+ await head.hover()
+ const insertBetween=page.getByRole('button',{name:'在第 2 列前插入列',exact:true})
+ await insertBetween.hover()
+ await expect(tip).toBeVisible()
+ await page.keyboard.press('Escape')
+ await expect(tip).toHaveCount(0)
+ await insertBetween.click()
  await expect(head).toHaveAttribute('colspan','3')
  await expect(head).toHaveAttribute('colwidth','120,100,120')
 
@@ -70,16 +122,30 @@ test('dark table keeps visible headers and XML formatting while pinned and horiz
  const top=(await pane.boundingBox())!.y
  await expect.poll(async()=>Math.round((await head.boundingBox())!.y-top)).toBe(26)
  await expect(colored).toHaveCSS('background-color',originalFill)
+
+ await page.getByRole('button',{name:'文档模式',exact:true}).click()
+ await page.getByRole('dialog',{name:'更多操作',exact:true}).getByRole('button',{name:/^阅读/}).click()
+ await expect(page.locator('.writing-area')).toHaveAttribute('contenteditable','false')
+ await pane.evaluate(el=>el.scrollTop=0)
+ await wrapper.evaluate(el=>el.scrollLeft=0)
+ await head.hover()
+ await expect(page.locator('.source-table-controls')).toHaveCount(0)
+ await expect(head).toHaveCSS('background-color','rgb(43, 43, 43)')
+ await expect(rich.locator('.callout-body > p')).toHaveCount(2)
+ await page.screenshot({path:testInfo.outputPath('dark-table-reading.png')})
 })
 
 test('Markdown tables size columns from visible content on import and paste',async({page})=>{
  const markdown='| ID | Status | Description | 中文内容 |\n| ---: | :---: | --- | --- |\n| 1 | **Done** | A longer description should get more room than a short identifier or status. | 结果 |'
+ await page.emulateMedia({colorScheme:'light'})
  await page.goto('/')
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'Markdown 列宽.md',mimeType:'text/markdown',buffer:Buffer.from(markdown)})
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),cols=body.locator('table col')
  const widths=()=>cols.evaluateAll(columns=>columns.map(col=>col.getBoundingClientRect().width))
  await expect(cols).toHaveCount(4)
  expect(await widths()).toEqual([50,72,480,88])
+ await expect(body.locator('th').first()).toHaveCSS('background-color','rgb(244, 240, 235)')
+ await expect(body.locator('td').first()).toHaveCSS('background-color','rgb(255, 253, 250)')
  await expect(body.locator('td').first()).toHaveCSS('text-align','right')
  await expect(body.locator('td').nth(1)).toHaveCSS('text-align','center')
 
@@ -117,4 +183,39 @@ test('returning to a writing document restores its own scroll position',async({p
  await open('阅读位置甲');await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBe(620)
  await page.reload();await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBe(620)
  await open('阅读位置乙');await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBe(220)
+})
+
+test('reloading an article expands its folders and scrolls the sidebar to its selected row',async({page})=>{
+ const item=(order:number,title:string,kind:'note'|'folder',parent='')=>({
+  id:(order+1).toString(16).padStart(32,'0'),order,title,kind,parent,
+  text:'',updated:'2026-11-20T10:00:00Z',deleted:false,pinned:false,revision:1,
+  content:{type:'doc',content:[{type:'paragraph'}]}
+ })
+ const root=item(0,'文章目录','folder')
+ const folder=item(1,'深层文章目录','folder',root.id)
+ const siblings=Array.from({length:90},(_,i)=>item(i+2,`同文件夹文章 ${i}`,'note',folder.id))
+ const article=item(92,'刷新后定位的文章','note',folder.id)
+ await page.route('**/api/items',route=>route.fulfill({json:[root,folder,...siblings,article]}))
+ await page.goto(`/writing/articles/${article.id}`)
+ const title=page.getByRole('textbox',{name:'文档标题',exact:true})
+ const tree=page.getByLabel('文档树', {exact:true})
+ const row=tree.locator(`[data-tree-id="${article.id}"]`)
+ await expect(title).toHaveValue(article.title)
+ await tree.evaluate((el,ids)=>{
+  el.scrollTop=0
+  localStorage.setItem('mws-tree-collapsed',JSON.stringify(ids))
+ },[root.id,folder.id])
+
+ await page.reload()
+ await expect(title).toHaveValue(article.title)
+ await expect(row).toHaveClass(/selected/)
+ await expect(row).toBeInViewport({ratio:1})
+ for(const parent of [root,folder]){
+  await expect(tree.locator(`.sidebar-drag-row[data-tree-id="${parent.id}"] .tree-folder-toggle`)).toHaveAttribute('aria-expanded','true')
+ }
+
+ await tree.evaluate(el=>el.scrollTop=0)
+ await expect(row).not.toBeInViewport()
+ await page.reload()
+ await expect(row).toBeInViewport({ratio:1})
 })

@@ -25,18 +25,24 @@ import (
 type fakeKnowledge struct {
 	mu                              sync.Mutex
 	uploads, updates, adds, removes int
+	renames                         int
 	failAdd                         bool
+	failRename                      bool
 	missingModel                    bool
 	onChat                          func()
 	contents                        []string
+	filenames                       map[string]string
 }
 
 func knowledgeFixture(t *testing.T) (*App, *fakeKnowledge) {
 	t.Helper()
-	fake := &fakeKnowledge{}
+	fake := &fakeKnowledge{filenames: map[string]string{}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Header.Get("Authorization") != "Bearer private-test-key" {
+			t.Errorf("missing server credential")
+		}
 		switch r.URL.Path {
 		case "/health":
 			reply(w, 200, map[string]bool{"status": true})
@@ -67,10 +73,18 @@ func knowledgeFixture(t *testing.T) (*App, *fakeKnowledge) {
 				return
 			}
 			fake.contents = append(fake.contents, string(content))
-			fileID := "file-" + strings.TrimSuffix(header.Filename, ".md")
-			if header.Filename == "article-test.md" {
-				fileID = "file-test"
+			_, source, _ := strings.Cut(string(content), "工作站来源：/writing/articles/")
+			articleID, _, _ := strings.Cut(source, "\n")
+			if articleID == "" {
+				t.Error("missing article ID in upload")
+				w.WriteHeader(400)
+				return
 			}
+			fileID := "file-" + strings.TrimPrefix(articleID, "article-")
+			if _, exists := fake.filenames[fileID]; exists {
+				fileID = fmt.Sprintf("%s-%d", fileID, fake.uploads)
+			}
+			fake.filenames[fileID] = header.Filename
 			reply(w, 200, map[string]string{"id": fileID})
 		case "/api/v1/knowledge/kb-test/file/add":
 			fake.adds++
@@ -93,6 +107,7 @@ func knowledgeFixture(t *testing.T) (*App, *fakeKnowledge) {
 			reply(w, 200, map[string]bool{"status": true})
 		case "/api/v1/files/file-test":
 			fake.removes++
+			delete(fake.filenames, "file-test")
 			reply(w, 200, map[string]bool{"status": true})
 		case "/api/v1/retrieval/query/collection":
 			reply(w, 200, map[string]any{"documents": [][]string{{"项目知识来自工作站文章", "其他服务的资料"}}, "metadatas": [][]map[string]string{{{"file_id": "file-test"}, {"file_id": "unowned-file"}}}})
@@ -102,11 +117,33 @@ func knowledgeFixture(t *testing.T) (*App, *fakeKnowledge) {
 			}
 			reply(w, 200, map[string]any{"message": map[string]string{"content": "根据资料回答 [1]"}})
 		default:
+			if r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/api/v1/files/") {
+				fake.removes++
+				delete(fake.filenames, strings.TrimPrefix(r.URL.Path, "/api/v1/files/"))
+				reply(w, 200, map[string]bool{"status": true})
+				return
+			}
+			if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/v1/files/") && strings.HasSuffix(r.URL.Path, "/rename") {
+				fileID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/files/"), "/rename")
+				var form struct {
+					Filename string `json:"filename"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				fake.renames++
+				if fake.failRename {
+					w.WriteHeader(500)
+					return
+				}
+				fake.filenames[fileID] = form.Filename
+				reply(w, 200, map[string]string{"id": fileID, "filename": form.Filename})
+				return
+			}
 			t.Errorf("unexpected upstream request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(404)
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Header.Get("Authorization") != "Bearer private-test-key" {
-			t.Errorf("missing server credential")
 		}
 	}))
 	t.Cleanup(upstream.Close)
@@ -117,33 +154,95 @@ func knowledgeFixture(t *testing.T) (*App, *fakeKnowledge) {
 	app.state.Items = []Item{{ID: "article-test", Kind: "note", Title: "知识文档", Text: "项目知识来自工作站文章", Content: json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"项目知识来自工作站文章"}]}]}`)}}
 	return app, fake
 }
-func TestKnowledgeIdenticalArticlesKeepDistinctIndexedContent(t *testing.T) {
+func TestKnowledgeIdenticalArticlesShareIndexAndKeepTheirLinks(t *testing.T) {
 	app, fake := knowledgeFixture(t)
+	ctx := context.Background()
 	first := app.state.Items[0]
-	copy := first
-	copy.ID = "article-copy"
-	if knowledgeHash(first) != knowledgeHash(copy) {
-		t.Fatal("fixture articles should have identical content")
-	}
-	if knowledgeContent(first) == knowledgeContent(copy) {
-		t.Fatal("separate articles must not trigger upstream duplicate-content rejection")
-	}
-	// A failed link retries through content/update; identity must survive both paths.
-	fake.failAdd = true
-	if err := app.knowledge.syncDocuments(context.Background(), app); err == nil {
-		t.Fatal("expected failed link")
-	}
-	fake.failAdd = false
-	if err := app.knowledge.syncDocuments(context.Background(), app); err != nil {
+	k := app.knowledge
+	if err := k.syncDocuments(ctx, app); err != nil {
 		t.Fatal(err)
 	}
-	if len(fake.contents) != 2 {
-		t.Fatalf("expected upload and retry content: %v", fake.contents)
+	// An existing installation has this mapping, but no index-text hash yet.
+	old := k.disk.Documents[first.ID]
+	old.IndexHash, old.SourceID = "", ""
+	if err := k.saveDocument(first.ID, old); err != nil {
+		t.Fatal(err)
 	}
-	for _, content := range fake.contents {
-		if !strings.Contains(content, "/writing/articles/"+first.ID) || !strings.Contains(content, first.Text) {
-			t.Fatalf("missing article identity or body: %s", content)
+	clone := freshDocumentCopy(first)
+	clone.Parent = "different-folder"
+	app.state.Items = append(app.state.Items, clone)
+	if err := k.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	assertWrites := func(uploads, updates, adds, removes int) {
+		t.Helper()
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if fake.uploads != uploads || fake.updates != updates || fake.adds != adds || fake.removes != removes {
+			t.Fatalf("upstream writes: uploads=%d updates=%d adds=%d removes=%d", fake.uploads, fake.updates, fake.adds, fake.removes)
 		}
+	}
+	assertWrites(1, 0, 1, 0)
+	if k.disk.Documents[first.ID].FileID != k.disk.Documents[clone.ID].FileID {
+		t.Fatal("matching articles do not share the index")
+	}
+	if sources, missing := app.knowledgeLinkedArticles([]string{first.ID, clone.ID}); len(sources) != 2 || len(missing) != 0 ||
+		sources[0].URL != "/writing/articles/"+first.ID || sources[1].URL != "/writing/articles/"+clone.ID {
+		t.Fatalf("article links: %+v missing=%v", sources, missing)
+	}
+	doc := k.disk.Documents[first.ID]
+	if sources, err := app.knowledgeRetrieve(ctx, first.Title); err != nil || len(sources) != 1 || sources[0].ArticleID != first.ID {
+		t.Fatalf("expected the original source: %+v %v", sources, err)
+	}
+	app.state.Items[0].Title = "已编辑的文章"
+	if err := k.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	assertWrites(2, 0, 2, 0)
+	if k.disk.Documents[first.ID].FileID == doc.FileID || k.disk.Documents[clone.ID].FileID != doc.FileID {
+		t.Fatal("editing the original replaced its copy's index")
+	}
+	app.state.Items[0].Deleted = true
+	if err := k.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	assertWrites(2, 0, 2, 1)
+	if sources, err := app.knowledgeRetrieve(ctx, clone.Title); err != nil || len(sources) != 1 || sources[0].URL != "/writing/articles/"+clone.ID {
+		t.Fatalf("expected the remaining copy to be cited: %+v %v", sources, err)
+	}
+}
+
+func TestKnowledgeReplacementCopyInheritsLegacyIndex(t *testing.T) {
+	app, fake := knowledgeFixture(t)
+	ctx := context.Background()
+	k := app.knowledge
+	first := app.state.Items[0]
+	if err := k.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	legacy := k.disk.Documents[first.ID]
+	legacy.IndexHash, legacy.SourceID = "", ""
+	if err := k.saveDocument(first.ID, legacy); err != nil {
+		t.Fatal(err)
+	}
+	replacement := freshDocumentCopy(first)
+	app.state.Items = []Item{replacement}
+	if err := k.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	if fake.uploads != 1 || fake.updates != 0 || fake.adds != 1 || fake.removes != 0 {
+		t.Fatalf("copying an unchanged article wrote to the upstream index: %+v", fake)
+	}
+	reopened, err := newKnowledge(app.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.knowledge = reopened
+	if doc := reopened.disk.Documents[replacement.ID]; doc.FileID != legacy.FileID || !doc.matches(replacement, reopened.embedding) {
+		t.Fatalf("inherited mapping after restart: %+v", doc)
+	}
+	if sources, err := app.knowledgeRetrieve(ctx, replacement.Title); err != nil || len(sources) != 1 || sources[0].URL != "/writing/articles/"+replacement.ID {
+		t.Fatalf("expected the replacement to be cited: %+v %v", sources, err)
 	}
 }
 func TestKnowledgeSyncLifecycleAndSourceFiltering(t *testing.T) {
@@ -156,8 +255,8 @@ func TestKnowledgeSyncLifecycleAndSourceFiltering(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
-	if fake.uploads != 1 || fake.adds != 1 {
-		t.Errorf("unchanged article was reindexed: uploads=%d adds=%d", fake.uploads, fake.adds)
+	if fake.uploads != 1 || fake.adds != 1 || fake.renames != 0 || fake.filenames["file-test"] != "知识文档.md" {
+		t.Errorf("unexpected unchanged article: uploads=%d adds=%d renames=%d filename=%q", fake.uploads, fake.adds, fake.renames, fake.filenames["file-test"])
 	}
 	fake.mu.Unlock()
 	sources, err := app.knowledgeRetrieve(ctx, "项目知识")
@@ -175,8 +274,8 @@ func TestKnowledgeSyncLifecycleAndSourceFiltering(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
-	if fake.uploads != 1 || fake.updates != 1 {
-		t.Errorf("update should reuse file ID: %+v", fake)
+	if fake.uploads != 1 || fake.updates != 1 || fake.renames != 1 || fake.filenames["file-test"] != "已修改.md" {
+		t.Errorf("update did not rename the existing file: uploads=%d updates=%d renames=%d filename=%q", fake.uploads, fake.updates, fake.renames, fake.filenames["file-test"])
 	}
 	fake.mu.Unlock()
 	app.mu.Lock()
@@ -229,6 +328,47 @@ func TestKnowledgeFailedLinkRetriesWithoutDuplicateUpload(t *testing.T) {
 		t.Fatalf("connection must be private: %v %v", info, err)
 	}
 }
+
+func TestKnowledgeMigratesLegacyFilenameWithoutReindexing(t *testing.T) {
+	app, fake := knowledgeFixture(t)
+	ctx := context.Background()
+	note := app.state.Items[0]
+	legacy := knowledgeDoc{FileID: "file-test", Hash: knowledgeHash(note), Model: app.knowledge.embedding}
+	if err := app.knowledge.saveDocument(note.ID, legacy); err != nil {
+		t.Fatal(err)
+	}
+	fake.filenames[legacy.FileID] = note.ID + ".md"
+	fake.failRename = true
+	if err := app.knowledge.syncDocuments(ctx, app); err == nil || !strings.Contains(err.Error(), "更新附件名称") {
+		t.Fatalf("expected rename failure: %v", err)
+	}
+	sources, err := app.knowledgeRetrieve(ctx, "项目知识")
+	if err != nil || len(sources) != 1 || sources[0].ArticleID != note.ID {
+		t.Fatalf("legacy file lost its index: %+v %v", sources, err)
+	}
+	fake.failRename = false
+	if err := app.knowledge.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := newKnowledge(app.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.knowledge = reopened
+	if err := reopened.syncDocuments(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	want := legacy
+	want.Filename = "知识文档.md"
+	if got := reopened.disk.Documents[note.ID]; got != want {
+		t.Fatalf("stored mapping = %+v, want %+v", got, want)
+	}
+	if fake.filenames[legacy.FileID] != want.Filename || fake.renames != 2 ||
+		fake.uploads != 0 || fake.updates != 0 || fake.adds != 0 || fake.removes != 0 {
+		t.Fatalf("migration changed more than the filename: %+v", fake)
+	}
+}
+
 func TestKnowledgeMissingModelAndPrivateStatus(t *testing.T) {
 	app, fake := knowledgeFixture(t)
 	fake.missingModel = true
@@ -474,6 +614,141 @@ func TestKnowledgeSessionTicketsAndContextAuthentication(t *testing.T) {
 	}
 }
 
+func TestKnowledgeContextReadsLinkedArticlesWithoutAnIndex(t *testing.T) {
+	app, fake := knowledgeFixture(t)
+	fake.missingModel = true
+	app.knowledge.disk.Secret = "test-bridge-secret"
+	app.state.Items = append(app.state.Items,
+		Item{ID: "legacy", Kind: "note", Text: "旧版文档正文"},
+		Item{ID: "deleted", Kind: "note", Deleted: true, Text: "不应被读取"},
+		Item{ID: "folder", Kind: "folder"},
+	)
+	req := newReq("POST", "/api/knowledge/context", strings.NewReader(
+		`{"query":"请阅读链接","articleIds":["article-test","legacy","article-test","deleted","folder","missing"]}`))
+	req.Header.Set("X-Workstation-Bridge", app.knowledge.bridgeSecret())
+	w := httptest.NewRecorder()
+	app.knowledgeContext(w, req)
+	var result struct {
+		Sources           []knowledgeSource
+		MissingArticleIDs []string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+		t.Fatalf("linked context: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
+	if len(result.Sources) != 2 ||
+		result.Sources[0].URL != "/writing/articles/article-test" ||
+		result.Sources[0].Content != "项目知识来自工作站文章" ||
+		result.Sources[1].Title != "未命名文档" || result.Sources[1].Content != "旧版文档正文" ||
+		strings.Join(result.MissingArticleIDs, ",") != "deleted,folder,missing" {
+		t.Fatalf("unexpected linked context: %+v", result)
+	}
+}
+
+func TestKnowledgeImageSearchRanksIndividualImages(t *testing.T) {
+	k := &Knowledge{embedding: "test-model"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/embed" {
+			t.Errorf("unexpected endpoint: %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		var body struct {
+			Input []string
+			Model string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != k.embedding {
+			t.Errorf("invalid embedding request: %+v (%v)", body, err)
+			w.WriteHeader(400)
+			return
+		}
+		want := []string{"新旧两个版本的对照结果", "产品流程图", "配置页", "版本对比界面截图"}
+		if len(body.Input) != len(want) {
+			t.Errorf("unexpected candidate count: %d", len(body.Input))
+			w.WriteHeader(400)
+			return
+		}
+		for i, text := range want {
+			if !strings.Contains(body.Input[i], text) {
+				t.Errorf("candidate %d missing %q", i, text)
+			}
+		}
+		reply(w, 200, map[string]any{"embeddings": [][]float32{{1, 0}, {0, 1}, {0.96, 0.28}, {1, 0}}})
+	}))
+	defer srv.Close()
+	k.ollamaURL, k.client = srv.URL, srv.Client()
+	articles := []knowledgeImageArticle{
+		{Title: "需求文档", Images: []knowledgeImage{
+			{Asset: strings.Repeat("a", 32) + ".png", context: "产品流程图"},
+			{Asset: strings.Repeat("b", 32) + ".png", context: "版本对比界面截图"},
+		}},
+		{Title: "另一篇", Images: []knowledgeImage{{Asset: strings.Repeat("c", 32) + ".png", context: "配置页"}}},
+	}
+	matches, err := k.rankKnowledgeImages(context.Background(), "怎么呈现新旧两个版本的对照结果？", articles)
+	if err != nil || len(matches) != 1 || matches[0].Title != "需求文档" ||
+		len(matches[0].Images) != 1 || matches[0].Images[0].Asset != articles[0].Images[1].Asset {
+		t.Fatalf("unexpected ranked results: %+v (%v)", matches, err)
+	}
+}
+
+func TestKnowledgeContextRanksLinkedArticleImagesWithoutAnIndex(t *testing.T) {
+	app, fake := knowledgeFixture(t)
+	fake.missingModel = true
+	app.knowledge.disk.Secret = "test-bridge-secret"
+	embedder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/embed" {
+			t.Errorf("unexpected embedding endpoint: %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		reply(w, 200, map[string]any{"embeddings": [][]float32{{1, 0}, {1, 0}}})
+	}))
+	defer embedder.Close()
+	app.knowledge.ollamaURL = embedder.URL
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := app.saveImage(png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.state.Items[0].Title = "Skill评测平台"
+	app.state.Items[0].Content = json.RawMessage(fmt.Sprintf(`{"type":"doc","content":[
+		{"type":"image","attrs":{"src":%q,"alt":"平台截图"}},
+		{"type":"blockquote","content":[{"type":"image","attrs":{"src":"https://example.org/picture.png"}}]}
+	]}`, asset))
+
+	for _, attach := range []bool{false, true} {
+		req := newReq("POST", "/api/knowledge/context", strings.NewReader(fmt.Sprintf(
+			`{"query":"这篇文章有哪些图片？","articleIds":["article-test"],"listImages":true,"attachImages":%t}`, attach)))
+		req.Header.Set("X-Workstation-Bridge", app.knowledge.bridgeSecret())
+		w := httptest.NewRecorder()
+		app.knowledgeContext(w, req)
+		var result struct {
+			ImageArticles []knowledgeImageArticle
+			ImageAssets   map[string]string
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+			t.Fatalf("linked images: %d %s (%v)", w.Code, w.Body.String(), err)
+		}
+		if len(result.ImageArticles) != 1 {
+			t.Fatalf("expected one matched article: %+v", result.ImageArticles)
+		}
+		images := result.ImageArticles[0].Images
+		if len(images) != 1 || images[0].Alt != "平台截图" ||
+			images[0].Asset != strings.TrimPrefix(asset, "/api/assets/") {
+			t.Fatalf("expected only the original local image: %+v", images)
+		}
+		if attach {
+			if got := result.ImageAssets[images[0].Asset]; got != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png) {
+				t.Fatal("expected the original local PNG")
+			}
+		} else if len(result.ImageAssets) != 0 {
+			t.Fatal("image data should be attached only for a vision model")
+		}
+	}
+}
+
 func TestKnowledgeBusyWorkerPicksUpScheduledDocumentChanges(t *testing.T) {
 	app, _ := knowledgeFixture(t)
 	k := app.knowledge
@@ -586,6 +861,7 @@ func TestKnowledgeFailedDocumentDoesNotBlockFollowingDocuments(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "超时长文档") || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("missing failure detail: %v", err)
 	}
+	previous.Updating = true
 	if k.disk.Documents["article-test"] != previous {
 		t.Fatal("failed update marked complete")
 	}
@@ -919,6 +1195,7 @@ func TestKnowledgeFailedCleanupDoesNotBlockIndexing(t *testing.T) {
 		t.Fatal(err)
 	}
 	deleted := app.state.Items[0].ID
+	deletedFile := k.disk.Documents[deleted].FileID
 	for _, action := range []string{"delete", "purge"} {
 		code, result := call(t, app, "POST", "/api/trash", map[string]any{"action": action, "ids": []string{deleted}})
 		if code != 200 {
@@ -938,7 +1215,7 @@ func TestKnowledgeFailedCleanupDoesNotBlockIndexing(t *testing.T) {
 	if !k.disk.Documents[active.ID].matches(active, k.embedding) {
 		t.Fatal("cleanup failure blocked an unrelated new article")
 	}
-	if k.disk.Documents[deleted].FileID == "" || len(k.inFlight) != 0 {
+	if k.disk.Documents[deleted].FileID != "" || !k.disk.RetiredFiles[deletedFile] || len(k.inFlight) != 0 {
 		t.Fatal("failed cleanup was not left in a retryable state")
 	}
 	k.client.Transport = nil
@@ -947,5 +1224,8 @@ func TestKnowledgeFailedCleanupDoesNotBlockIndexing(t *testing.T) {
 	}
 	if _, ok := k.disk.Documents[deleted]; ok {
 		t.Fatal("permanently deleted article mapping remained after retry")
+	}
+	if k.disk.RetiredFiles[deletedFile] {
+		t.Fatal("deleted upstream file remained queued after retry")
 	}
 }

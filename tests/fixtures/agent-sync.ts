@@ -22,6 +22,20 @@ export function fulfillAgentSync(route: Route, snapshot: { workspace: Workspace;
     return [root.id, { count: messages.length, messages: messages.slice(-3) }]
   }))
   const replies = workspace.messages.filter(m => m.channel === channel && m.thread === thread)
+  const mode = params.get('mode')
+  const filter = params.get('filter')
+  const activityMessages = mode === 'activity'
+    ? workspace.messages.filter((m: any) => {
+        if (filter === 'mentions') return (m.mentions && m.mentions.length > 0) || (typeof m.content === 'string' && m.content.includes('@'))
+        if (filter === 'pinned') return Boolean(m.pinned)
+        if (filter === 'saved') return Boolean(m.saved)
+        if (filter === 'artifacts') return Boolean(m.artifactId)
+        if (filter === 'unread') return Boolean(m.taskId || m.kind === 'approval' || m.kind === 'handoff' || m.author !== 'user')
+        return true
+      })
+    : mode === 'saved'
+      ? workspace.messages.filter(m => m.saved)
+      : undefined
   const values = {
     workspace,
     agents: workspace.agents,
@@ -34,7 +48,8 @@ export function fulfillAgentSync(route: Route, snapshot: { workspace: Workspace;
     previews,
     thread: thread ? { root: roots.find(m => m.id === thread), count: replies.length, page: { messages: replies } } : {},
     traces: workspace.traces,
-    jobs: workspace.messages
+    jobs: workspace.messages,
+    ...(activityMessages ? { messages: activityMessages } : {})
   }
   return route.fulfill({ json: Object.fromEntries(Object.entries(values).map(([name, data]) => [name, { key: name, data }])) })
 }

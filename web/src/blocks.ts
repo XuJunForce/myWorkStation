@@ -8,7 +8,7 @@ export const Callout = Node.create({
  name:'callout',group:'block',content:'block+',defining:true,
  addAttributes:()=>({
   calloutBg:calloutColorAttribute('fill','light-orange'),
-  calloutBorder:calloutColorAttribute('border','orange'),
+  calloutBorder:calloutColorAttribute('border',null),
   calloutColor:calloutColorAttribute('text',null),
   emoji:{
    default:'💡',

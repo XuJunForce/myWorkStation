@@ -5,6 +5,7 @@ import {Plugin,type Transaction} from '@tiptap/pm/state'
 import {ListTree,PanelLeftClose,ChevronDown,ChevronRight,FileText} from 'lucide-react'
 import './documentLayout.css'
 import {foldMutation,foldOnlyChange,revealFoldedPosition} from './SourceFolding'
+import {sourceSelectAll} from './BlockSelection'
 export type PageWidth='standard'|'wide'|'full'
 // Source reading.rs: a read-only snapshot must reject every editing path, not only typing.
 export const ReadingGuard=Extension.create({name:'readingGuard',addProseMirrorPlugins(){const editor=this.editor;return [new Plugin({filterTransaction:(tr,state)=>!tr.docChanged||editor.isEditable||tr.getMeta('preventUpdate')===true||!!tr.getMeta(foldMutation)&&foldOnlyChange(state.doc,tr.doc)})]}})
@@ -41,6 +42,48 @@ export function DocumentLayout({editor,title,id,width='standard',catalogueOpen=f
   syncCoverScroll()
  },[id,hasCover])
  useEffect(()=>{setActive(-1);setFolds(new Set())},[id])
+ useEffect(()=>{
+  const handleGlobalKeyDown=(event:KeyboardEvent)=>{
+   if(event.defaultPrevented||event.isComposing)return
+   const isKeyA=event.key.toLowerCase()==='a'||event.code==='KeyA'
+   if(!isKeyA||!(event.metaKey||event.ctrlKey)||event.shiftKey||event.altKey)return
+   const target=event.target as HTMLElement|null
+   const activeEl=document.activeElement as HTMLElement|null
+   const isDocTarget=(el:HTMLElement|null)=>Boolean(el&&(el.closest('.document-frame,.editor-pane,.document-scroll,.source-document,.document-catalogue')||frame.current?.contains(el)))
+   const inDoc=isDocTarget(target)||isDocTarget(activeEl)
+   if(!inDoc)return
+   if(activeEl&&['INPUT','SELECT'].includes(activeEl.tagName))return
+   if(activeEl&&activeEl.tagName==='TEXTAREA'&&!activeEl.classList.contains('doc-title'))return
+   if(activeEl?.classList.contains('doc-title')){
+    const field=activeEl as HTMLTextAreaElement
+    if(field.selectionStart!==0||field.selectionEnd!==field.value.length)return
+   }
+   event.preventDefault()
+   event.stopPropagation()
+   editor.commands.focus()
+   editor.view.dispatch(editor.state.tr.setSelection(sourceSelectAll(editor.state)).setMeta('addToHistory',false))
+  }
+  window.addEventListener('keydown',handleGlobalKeyDown,true)
+  return()=>window.removeEventListener('keydown',handleGlobalKeyDown,true)
+ },[editor])
+ const handleScrollPointerDown=(event:React.PointerEvent<HTMLDivElement>)=>{
+  if(event.button!==0)return
+  const target=event.target as HTMLElement|null
+  if(!target)return
+  if(target.closest('button,input,textarea,select,a,[contenteditable="true"],.callout-icon,.source-block-handle,.document-catalogue'))return
+  if(editor&&editor.isEditable){
+   const scrollEl=scroll.current
+   const writingArea=scrollEl?.querySelector('.writing-area')
+   if(writingArea){
+    const rect=writingArea.getBoundingClientRect()
+    if(event.clientY>rect.bottom){
+     editor.commands.focus('end')
+     return
+    }
+   }
+   editor.commands.focus()
+  }
+ }
  const entries=useMemo(()=>{const raw:Entry[]=[];editor.state.doc.descendants((node,pos)=>{if(['table','callout'].includes(node.type.name))return false;if(node.type.name==='heading')raw.push({pos,text:node.textContent.replaceAll('\n',' '),level:node.attrs.level,h1:node.attrs.level===1})});if(!raw.length)return [];const levels=[...new Set(raw.map(x=>x.level))].sort((a,b)=>a-b);return [{pos:-1,text:title.trim()||'未命名文档',level:1,h1:false},...raw.map(x=>({...x,level:levels.indexOf(x.level)+1}))]},[editor,generation,title,id])
  const layout=pageLayout(pane,width==='full'?null:width==='wide'?1020:standardWidth,!!entries.length,catalogueOpen)
  const spy=()=>{if(jumpLock.current!==null)return;const top=scroll.current?.getBoundingClientRect().top||0;let found=-1;for(const e of entries){if(e.pos<0)continue;const dom=editor.view.nodeDOM(e.pos);if(dom instanceof Element&&dom.getBoundingClientRect().top-top<=90)found=e.pos}setActive(found)}
@@ -51,10 +94,10 @@ export function DocumentLayout({editor,title,id,width='standard',catalogueOpen=f
  const rows=entries.flatMap((e,i)=>{if(below!==null){if(e.level>below)return [];below=null}const parent=e.pos!==-1&&entries[i+1]?.level>e.level;if(parent&&folds.has(e.pos))below=e.level;return [{...e,parent}]})
  const pageInsets={'--document-inset-left':`${layout.left}px`,'--document-inset-right':`${layout.right}px`} as CSSProperties
  return <div ref={frame} className="document-frame" data-has-cover={hasCover} data-page-width={width} data-catalogue-mode={layout.mode} style={pageInsets}>
-  <div className="document-scroll" ref={scroll} onScroll={()=>{if(hasCover)syncCoverScroll();spy()}}>
+  <div className="document-scroll" ref={scroll} onPointerDown={handleScrollPointerDown} onScroll={()=>{if(hasCover)syncCoverScroll();spy()}}>
    {cover}
    <article className="document source-document">{children}</article>
   </div>
-  {!!entries.length&&<aside className={`document-catalogue ${layout.mode}`} aria-label="文档目录" style={{width:layout.mode==='closed'?42:layout.catWidth+4}}><button className="catalogue-toggle" aria-label={catalogueOpen?'收起目录':'展开目录'} title={catalogueOpen?'收起目录':'展开目录'} onClick={()=>onCatalogue(!catalogueOpen)}>{catalogueOpen?<PanelLeftClose size={18}/>:<ListTree size={18}/>}</button>{catalogueOpen&&<div className="catalogue-list">{rows.map(e=><div className={'catalogue-row '+(active===e.pos?'current':'')} key={e.pos} style={{paddingLeft:14*(e.level-1)}}>{e.parent?<button className={'catalogue-fold '+(folds.has(e.pos)?'folded':'')} aria-label={(folds.has(e.pos)?'展开 ':'折叠 ')+e.text} onClick={()=>setFolds(old=>{const next=new Set(old);next.has(e.pos)?next.delete(e.pos):next.add(e.pos);return next})}>{folds.has(e.pos)?<ChevronRight size={10}/>:<ChevronDown size={10}/>}</button>:<span className="catalogue-fold"/>}<button className={'catalogue-heading '+(e.pos<0?'catalogue-title ':'')+(e.h1?'h1':'')} aria-current={active===e.pos?'location':undefined} title={e.text} onClick={()=>jump(e)}>{e.pos<0&&<FileText size={13}/>}<span>{e.text}</span></button></div>)}</div>}</aside>}
+  {!!entries.length&&<aside className={`document-catalogue ${layout.mode}`} aria-label="文档目录" style={{width:layout.mode==='closed'?42:layout.catWidth+4}} onKeyDown={e=>{const isKeyA=e.key.toLowerCase()==='a'||e.code==='KeyA';if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&isKeyA){e.preventDefault();e.stopPropagation();if(editor&&editor.isEditable){editor.commands.focus();editor.view.dispatch(editor.state.tr.setSelection(sourceSelectAll(editor.state)).setMeta('addToHistory',false))}}}}><button className="catalogue-toggle" aria-label={catalogueOpen?'收起目录':'展开目录'} title={catalogueOpen?'收起目录':'展开目录'} onClick={()=>onCatalogue(!catalogueOpen)}>{catalogueOpen?<PanelLeftClose size={18}/>:<ListTree size={18}/>}</button>{catalogueOpen&&<div className="catalogue-list">{rows.map(e=><div className={'catalogue-row '+(active===e.pos?'current':'')} key={e.pos} style={{paddingLeft:14*(e.level-1)}}>{e.parent?<button className={'catalogue-fold '+(folds.has(e.pos)?'folded':'')} aria-label={(folds.has(e.pos)?'展开 ':'折叠 ')+e.text} onClick={()=>setFolds(old=>{const next=new Set(old);next.has(e.pos)?next.delete(e.pos):next.add(e.pos);return next})}>{folds.has(e.pos)?<ChevronRight size={10}/>:<ChevronDown size={10}/>}</button>:<span className="catalogue-fold"/>}<button className={'catalogue-heading '+(e.pos<0?'catalogue-title ':'')+(e.h1?'h1':'')} aria-current={active===e.pos?'location':undefined} title={e.text} onClick={()=>jump(e)}>{e.pos<0&&<FileText size={13}/>}<span>{e.text}</span></button></div>)}</div>}</aside>}
  </div>
 }

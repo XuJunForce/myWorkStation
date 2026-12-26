@@ -38,7 +38,7 @@ test('save failure blocks navigation and the recovered draft saves automatically
  await page.getByRole('button').filter({has:page.getByText('故障恢复',{exact:true})}).first().click();await expect(page.getByRole('textbox',{name:'文档正文'})).toContainText('需要恢复的中文草稿')
 })
 
-test('folders, image upload, tables, export and multi-tab conflict',async({page,context})=>{
+test('folders, image upload, tables, export and live document titles',async({page,context})=>{
  await page.goto('/');await expect(page.getByRole('heading',{name:'主页',exact:true})).toBeVisible()
  await page.getByRole('button',{name:'新建文件夹',exact:true}).last().click();await page.getByRole('textbox',{name:'文件夹名称',exact:true}).fill('测试文件夹');await page.getByRole('textbox',{name:'文件夹名称',exact:true}).press('Enter')
  await expect(page.locator('.native-breadcrumbs')).toContainText('测试文件夹');await page.getByRole('button',{name:'新建文档',exact:true}).last().click();await expect(page.getByRole('textbox',{name:'文档正文'})).toBeVisible();await page.getByRole('textbox',{name:'文档标题',exact:true}).fill('图片与表格')
@@ -48,9 +48,10 @@ test('folders, image upload, tables, export and multi-tab conflict',async({page,
  await expect(page.locator('.editor-footer .save-status')).toHaveText('已保存到本机');await page.reload();await page.locator('.tree-row').filter({hasText:'图片与表格'}).click();await expect(page.locator('.writing-area img')).toBeVisible()
  await page.getByRole('button',{name:'文档库更多',exact:true}).click();const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'下载为',exact:true}).hover();await page.getByRole('button',{name:'导出 Markdown',exact:true}).click();const result=await downloaded;const content=await (await import('node:fs/promises')).readFile((await result.path())!,'utf8');expect(content).toContain('data:image/png;base64,')
  const other=await context.newPage();await other.goto('/');await other.locator('.tree-row').filter({hasText:'图片与表格'}).click()
- await page.getByRole('textbox',{name:'文档标题',exact:true}).fill('第一个标签页');await expect(page.locator('.editor-footer .save-status')).toHaveText('已保存到本机')
- await other.getByRole('textbox',{name:'文档标题',exact:true}).fill('第二个标签页草稿');await expect(other.getByRole('alert')).toContainText('其他页面修改')
- await other.reload();await expect(other.getByRole('status')).toContainText('已单独归档');await expect(other.locator('.tree-row').filter({hasText:'第一个标签页'})).toBeVisible();await other.close()
+ const title=page.getByRole('textbox',{name:'文档标题',exact:true}),otherTitle=other.getByRole('textbox',{name:'文档标题',exact:true})
+ await title.fill('第一个标签页');await expect(otherTitle).toHaveValue('第一个标签页')
+ await otherTitle.fill('第二个标签页');await expect(title).toHaveValue('第二个标签页')
+ await expect(other.locator('.banner')).toHaveCount(0);await other.close()
 })
 
 test('reference XML fixture imports as a limited copy and retains exact original bytes',async({page})=>{
@@ -136,6 +137,22 @@ test('sidebar more actions operate on their target without changing the open doc
  await page.getByRole('button',{name:'更多 附件测试',exact:true}).click();await menu.getByRole('button',{name:'重命名',exact:true}).click();await page.getByRole('textbox',{name:'重命名文档',exact:true}).fill('附件重命名测试');await page.getByRole('button',{name:'确定',exact:true}).click();await expect(title).toHaveValue('重命名文档 😀');await expect(page.getByRole('button',{name:'更多 附件重命名测试',exact:true})).toBeVisible()
  await page.getByRole('button',{name:'更多 附件重命名测试',exact:true}).click();await menu.getByRole('button',{name:'移动到',exact:true}).click();const picker=page.getByRole('dialog',{name:'移动到',exact:true});await picker.getByRole('treeitem',{name:'测试文件夹',exact:true}).click();await picker.getByRole('button',{name:'确定',exact:true}).click();await expect(picker).toHaveCount(0);await expect(menu).toHaveCount(0)
  await page.getByRole('button',{name:'更多 附件重命名测试',exact:true}).click();await menu.getByRole('button',{name:'移入回收站',exact:true}).click();await expect(page.getByRole('button',{name:'更多 附件重命名测试',exact:true})).toHaveCount(0);await expect(title).toHaveValue('重命名文档 😀')
+})
+
+test('moving a different document to the trash leaves the editor open without a success banner',async({page,request})=>{
+ const create=async(title:string)=>(await request.post('/api/items',{data:{kind:'note',title,parent:''}})).json()
+ const open=await create('正在编辑的文档')
+ const removed=await create('要移入回收站的文档')
+ await page.goto('/writing/articles/'+open.id)
+ const title=page.getByRole('textbox',{name:'文档标题',exact:true})
+ await expect(title).toHaveValue(open.title)
+ const more=page.getByRole('button',{name:'更多 '+removed.title,exact:true})
+ await more.click()
+ await page.getByRole('dialog',{name:'更多操作',exact:true}).getByRole('button',{name:'移入回收站',exact:true}).click()
+ await expect(more).toHaveCount(0)
+ await expect(page.locator('.banner.notice')).toHaveCount(0)
+ await expect(title).toHaveValue(open.title)
+ expect((await (await request.get('/api/items/'+removed.id)).json()).deleted).toBe(true)
 })
 
 test('source homepage proportions, nested folder papers, spring hover, list sorting and batch actions',async({page,request})=>{
@@ -459,7 +476,7 @@ test('source table cell toolbar merges, splits, colors and aligns cells with sep
  await table.hover();await page.getByRole('button',{name:'选择第 2 行',exact:true}).click();await toolbar.getByRole('button',{name:'单元格背景颜色',exact:true}).click();await page.screenshot({path:testInfo.outputPath('table-colors.png')});await page.keyboard.press('Escape');await expect(page.locator('.editor-footer .save-status')).toHaveText('已保存到本机');await page.reload();await page.getByRole('button',{name:'原版表格交互',exact:true}).first().click();await expect(table.locator('[data-cell-bg="light-blue"]')).toHaveCount(3);await expect(table.locator('[data-cell-valign="bottom"]')).toHaveCount(3);await expect(table).toContainText('乙')
 })
 test('source table edge bars select ranges, insert and delete rows and columns and block menu toggles headers',async({page})=>{
- const table=await newTable(page,true);await table.hover();await page.getByRole('button',{name:'在第 2 行前插入行',exact:true}).click();await expect(table.locator('tr')).toHaveCount(4);await page.getByRole('button',{name:'在第 4 列前插入列',exact:true}).click();await expect(table.locator('tr').first().locator('th')).toHaveCount(4)
+ const table=await newTable(page,true);await table.hover();await page.getByRole('button',{name:'在第 2 行前插入行',exact:true}).click();await expect(table.locator('tr')).toHaveCount(4);await page.getByRole('button',{name:'在表格末尾新增列',exact:true}).click();await expect(table.locator('tr').first().locator('th')).toHaveCount(4)
  await page.getByRole('button',{name:'选择第 2 列',exact:true}).click();await page.getByRole('button',{name:'选择第 3 列',exact:true}).click({modifiers:['Shift']});await expect(table.locator('.selectedCell')).toHaveCount(8);await page.getByRole('toolbar',{name:'表格选区工具栏',exact:true}).getByRole('button',{name:'删除列',exact:true}).click();await expect(table.locator('tr').first().locator('th')).toHaveCount(2)
  await page.getByRole('button',{name:'选择第 2 行',exact:true}).click();await page.getByRole('toolbar',{name:'表格选区工具栏',exact:true}).getByRole('button',{name:'删除行',exact:true}).click();await expect(table.locator('tr')).toHaveCount(3)
  await table.hover();await page.getByRole('button',{name:'表格更多操作',exact:true}).click();const menu=page.getByRole('menu',{name:'表格更多操作',exact:true});await expect(menu).toHaveCSS('width','247px');await menu.getByRole('menuitemcheckbox',{name:'标题行',exact:true}).click();await expect(table.locator('th')).toHaveCount(0);await page.getByRole('button',{name:'表格更多操作',exact:true}).click();await menu.getByRole('menuitemcheckbox',{name:'标题列',exact:true}).click();await expect(table.locator('th')).toHaveCount(3);await page.getByRole('button',{name:'表格更多操作',exact:true}).click();await menu.getByRole('menuitem',{name:'均分列宽',exact:true}).click();const widths=await table.locator('col').evaluateAll(cols=>cols.map(x=>(x as HTMLElement).style.width));expect(new Set(widths).size).toBe(1)

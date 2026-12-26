@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Knowledge keeps the upstream service separate from the workstation's document store.
@@ -29,6 +31,7 @@ type Knowledge struct {
 	mu                                                sync.Mutex
 	operation                                         sync.Mutex
 	inFlight                                          map[string]bool
+	imageOCR                                          map[string]string
 	scanItems                                         map[string]Item
 	scanVersion                                       uint64
 	documentChanged                                   chan struct{}
@@ -53,17 +56,22 @@ func (e *knowledgeHTTPError) Error() string {
 }
 
 type knowledgeDoc struct {
-	FileID string `json:"fileId"`
-	Hash   string `json:"hash"`
-	Model  string `json:"model"`
+	FileID    string `json:"fileId"`
+	Filename  string `json:"filename,omitempty"`
+	Hash      string `json:"hash"`
+	Model     string `json:"model"`
+	IndexHash string `json:"indexHash,omitempty"`
+	SourceID  string `json:"sourceId,omitempty"`
+	Updating  bool   `json:"updating,omitempty"`
 }
 type knowledgeDisk struct {
-	Version     int                     `json:"version"`
-	Password    string                  `json:"password"`
-	Secret      string                  `json:"secret"`
-	KnowledgeID string                  `json:"knowledgeId"`
-	Documents   map[string]knowledgeDoc `json:"documents"`
-	AutoSync    bool                    `json:"autoSync"`
+	Version      int                     `json:"version"`
+	Password     string                  `json:"password"`
+	Secret       string                  `json:"secret"`
+	KnowledgeID  string                  `json:"knowledgeId"`
+	Documents    map[string]knowledgeDoc `json:"documents"`
+	RetiredFiles map[string]bool         `json:"retiredFiles,omitempty"`
+	AutoSync     bool                    `json:"autoSync"`
 }
 type knowledgeSource struct {
 	Hash      string `json:"-"`
@@ -71,6 +79,7 @@ type knowledgeSource struct {
 	Title     string `json:"title"`
 	Content   string `json:"content"`
 	URL       string `json:"url"`
+	Excerpt   bool   `json:"excerpt,omitempty"`
 }
 
 func newKnowledge(root string) (*Knowledge, error) {
@@ -121,6 +130,55 @@ func (k *Knowledge) saveLocked() error {
 	}
 	return os.Rename(f.Name(), filepath.Join(k.root, "openwebui-connection.json"))
 }
+
+func (k *Knowledge) saveDocument(aid string, doc knowledgeDoc) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	previous := k.disk.Documents[aid]
+	if doc.FileID == "" {
+		delete(k.disk.Documents, aid)
+	} else {
+		k.disk.Documents[aid] = doc
+	}
+	reclaimed := k.disk.RetiredFiles[doc.FileID]
+	delete(k.disk.RetiredFiles, doc.FileID)
+	retired := ""
+	if previous.FileID != "" && previous.FileID != doc.FileID &&
+		!k.fileReferencedLocked(previous.FileID) {
+		retired = previous.FileID
+		if k.disk.RetiredFiles == nil {
+			k.disk.RetiredFiles = make(map[string]bool)
+		}
+		k.disk.RetiredFiles[retired] = true
+	}
+	if err := k.saveLocked(); err != nil {
+		// Keep a new upload's ID for the next retry even if its checkpoint failed.
+		newUpload := doc.FileID != "" && doc.FileID != previous.FileID && doc.Hash == ""
+		if !newUpload {
+			if previous.FileID == "" {
+				delete(k.disk.Documents, aid)
+			} else {
+				k.disk.Documents[aid] = previous
+			}
+			if reclaimed {
+				k.disk.RetiredFiles[doc.FileID] = true
+			}
+			delete(k.disk.RetiredFiles, retired)
+		}
+		return err
+	}
+	return nil
+}
+
+func (k *Knowledge) fileReferencedLocked(fileID string) bool {
+	for _, doc := range k.disk.Documents {
+		if doc.FileID == fileID {
+			return true
+		}
+	}
+	return false
+}
+
 func (k *Knowledge) request(ctx context.Context, method, path string, body any, out any) error {
 	var data io.Reader
 	if body != nil {
@@ -247,7 +305,7 @@ func (k *Knowledge) startProcess(ctx context.Context) (string, int, error) {
 	cmd := managedServiceCommand(python, "-m", "uvicorn", "openwebui_app:app", "--host", "127.0.0.1", "--port", "47831", "--no-access-log")
 	cmd.Dir = filepath.Join(k.repo, "backend")
 	// Explicit values override inherited configuration and avoid cloud model downloads.
-	settings := map[string]string{"PYTHONPATH": bridgeDir + string(os.PathListSeparator) + filepath.Join(k.repo, "backend"), "MWS_OPENWEBUI_BRIDGE_SECRET": k.bridgeSecret(), "MWS_OPENWEBUI_STATE": filepath.Join(k.root, "openwebui-connection.json"), "MWS_OPEN_TERMINAL_REPO": firstNonEmpty(os.Getenv("MWS_OPEN_TERMINAL_REPO"), filepath.Join(filepath.Dir(k.repo), "open-terminal")), "MWS_WORKSTATION_URL": firstNonEmpty(os.Getenv("MWS_WORKSTATION_URL"), firstNonEmpty(k.workstationURL, "http://127.0.0.1:47821")), "DEFAULT_MODELS": "qwen3.5:4b-q4_K_M", "DEFAULT_LOCALE": "zh-CN", "CORS_ALLOW_ORIGIN": k.baseURL, "FRONTEND_BUILD_DIR": filepath.Join(k.repo, "build"), "DATA_DIR": filepath.Join(k.root, "openwebui"), "WEBUI_SECRET_KEY": k.disk.Secret, "WEBUI_ADMIN_EMAIL": "workstation@localhost.local", "WEBUI_ADMIN_PASSWORD": k.disk.Password, "WEBUI_ADMIN_NAME": "myWorkStation", "ENABLE_SIGNUP": "False", "WEBUI_AUTH": "True", "ENABLE_PERSISTENT_CONFIG": "True", "OLLAMA_BASE_URL": k.ollamaURL, "RAG_OLLAMA_BASE_URL": k.ollamaURL, "RAG_EMBEDDING_ENGINE": "ollama", "RAG_EMBEDDING_MODEL": k.embedding, "RAG_EMBEDDING_QUERY_PREFIX": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", "RAG_EMBEDDING_BATCH_SIZE": "1", "RAG_EMBEDDING_CONCURRENT_REQUESTS": "1", "VECTOR_DB": "chroma", "OFFLINE_MODE": "True", "HF_HUB_OFFLINE": "1", "DO_NOT_TRACK": "true", "ANONYMIZED_TELEMETRY": "False", "SCARF_NO_ANALYTICS": "true", "CHUNK_SIZE": "1000", "CHUNK_OVERLAP": "150", "RAG_RERANKING_MODEL": "", "ENABLE_RAG_HYBRID_SEARCH": "False"}
+	settings := map[string]string{"PYTHONPATH": bridgeDir + string(os.PathListSeparator) + filepath.Join(k.repo, "backend"), "MWS_OPENWEBUI_BRIDGE_SECRET": k.bridgeSecret(), "MWS_OPENWEBUI_STATE": filepath.Join(k.root, "openwebui-connection.json"), "MWS_OPEN_TERMINAL_REPO": firstNonEmpty(os.Getenv("MWS_OPEN_TERMINAL_REPO"), filepath.Join(filepath.Dir(k.repo), "open-terminal")), "MWS_WORKSTATION_URL": firstNonEmpty(os.Getenv("MWS_WORKSTATION_URL"), firstNonEmpty(k.workstationURL, "http://127.0.0.1:47821")), "DEFAULT_MODELS": "qwen3.5:4b-q4_K_M", "DEFAULT_LOCALE": "zh-CN", "CORS_ALLOW_ORIGIN": k.baseURL, "FRONTEND_BUILD_DIR": filepath.Join(k.repo, "build"), "DATA_DIR": filepath.Join(k.root, "openwebui"), "WEBUI_SECRET_KEY": k.disk.Secret, "WEBUI_ADMIN_EMAIL": "workstation@localhost.local", "WEBUI_ADMIN_PASSWORD": k.disk.Password, "WEBUI_ADMIN_NAME": "myWorkStation", "ENABLE_SIGNUP": "False", "WEBUI_AUTH": "True", "ENABLE_PERSISTENT_CONFIG": "True", "OLLAMA_BASE_URL": k.ollamaURL, "RAG_OLLAMA_BASE_URL": k.ollamaURL, "RAG_EMBEDDING_ENGINE": "ollama", "RAG_EMBEDDING_MODEL": k.embedding, "RAG_EMBEDDING_QUERY_PREFIX": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", "RAG_EMBEDDING_BATCH_SIZE": "1", "RAG_EMBEDDING_CONCURRENT_REQUESTS": "1", "VECTOR_DB": "chroma", "OFFLINE_MODE": "True", "HF_HUB_OFFLINE": "1", "DO_NOT_TRACK": "true", "ANONYMIZED_TELEMETRY": "False", "SCARF_NO_ANALYTICS": "true", "CHUNK_SIZE": knowledgeChunkSize, "CHUNK_OVERLAP": knowledgeChunkOverlap, "RAG_RERANKING_MODEL": "", "ENABLE_RAG_HYBRID_SEARCH": "False"}
 	for _, env := range os.Environ() {
 		key, _, _ := strings.Cut(env, "=")
 		if _, ok := settings[key]; !ok {
@@ -390,36 +448,93 @@ var legacyKnowledgeJSON = strings.NewReplacer(
 )
 
 func (doc knowledgeDoc) matches(item Item, model string) bool {
-	if doc.Model != model || doc.FileID == "" || doc.Hash == "" {
+	if doc.Model != model || doc.FileID == "" || doc.Hash == "" || doc.Updating {
 		return false
 	}
 	// Existing mappings hashed the raw JSON read from the API or library.json.
 	// Accept both representations so deploying the fix reuses existing vectors.
-	if doc.Hash == knowledgeContentHash(item, item.Content) {
+	return visitKnowledgeRevisionHashes(item, func(hash string) bool { return doc.Hash == hash })
+}
+
+func visitKnowledgeRevisionHashes(item Item, visit func(string) bool) bool {
+	if visit(knowledgeContentHash(item, item.Content)) {
 		return true
 	}
 	compact := compactKnowledgeJSON(item.Content)
-	if doc.Hash == knowledgeContentHash(item, compact) {
+	if !bytes.Equal(compact, item.Content) && visit(knowledgeContentHash(item, compact)) {
 		return true
 	}
 	var persisted bytes.Buffer
 	// The content field sits three levels deep in the indented library.json.
 	if json.Indent(&persisted, compact, "      ", "  ") == nil &&
-		doc.Hash == knowledgeContentHash(item, persisted.Bytes()) {
+		visit(knowledgeContentHash(item, persisted.Bytes())) {
 		return true
 	}
 	raw := string(compact)
 	unescaped := legacyKnowledgeJSON.Replace(raw)
-	return raw != unescaped && doc.Hash == knowledgeContentHash(item, []byte(unescaped))
+	return raw != unescaped && visit(knowledgeContentHash(item, []byte(unescaped)))
 }
-func knowledgeContent(item Item) string {
+
+func knowledgeFilename(title string) string {
+	title = strings.Map(func(r rune) rune {
+		switch r {
+		case '/':
+			return '／'
+		case '\\':
+			return '＼'
+		}
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, title)
+	title = firstNonEmpty(strings.TrimSpace(title), "未命名文档")
+	if strings.HasSuffix(strings.ToLower(strings.TrimLeft(title, ".")), ".md") {
+		return title
+	}
+	return title + ".md"
+}
+
+func knowledgeIndexText(item Item) string {
 	content := ConvertTipTapToMarkdown(item.Content, item.Title)
 	if strings.TrimSpace(content) == "" {
 		content = firstNonEmpty(item.Title, "未命名文档")
 	}
-	// Open WebUI rejects identical content under different file IDs. Preserve
-	// article identity so copies can be indexed and cited independently.
-	return "工作站文章：" + firstNonEmpty(item.Title, "未命名文档") + "\n工作站来源：/writing/articles/" + item.ID + "\n\n" + content
+	return "工作站文章：" + firstNonEmpty(item.Title, "未命名文档") + "\n\n" + content
+}
+
+const (
+	knowledgeChunkSize    = "1000"
+	knowledgeChunkOverlap = "150"
+)
+
+func knowledgeIndexHash(text, model string) string {
+	// Bump the version when the Markdown conversion or the splitter changes.
+	return hashString("openwebui-markdown-v1\n" + model + "\n" + knowledgeChunkSize + "/" + knowledgeChunkOverlap + "\n" + text)
+}
+
+const knowledgeSourceMarker = "工作站来源：/writing/articles/"
+
+func knowledgeIndexedFileContent(text string, item Item, sourceID string) string {
+	titleEnd := len("工作站文章：" + firstNonEmpty(item.Title, "未命名文档"))
+	// Separate upstream files need a unique payload, including during retries.
+	// The marker belongs to the upstream file, while citations use live mappings.
+	return text[:titleEnd] + "\n" + knowledgeSourceMarker + sourceID + text[titleEnd:]
+}
+
+func knowledgeSnippet(content, sourceID string) string {
+	marker := knowledgeSourceMarker + sourceID
+	if content == marker || strings.HasPrefix(content, marker+"\n") {
+		_, body, _ := strings.Cut(content, "\n")
+		return strings.TrimLeft(body, "\n")
+	}
+	if !strings.HasPrefix(content, "工作站文章：") {
+		return content
+	}
+	if title, body, ok := strings.Cut(content, "\n"+marker+"\n"); ok {
+		return title + "\n" + body
+	}
+	return content
 }
 func (a *App) knowledgeItems() map[string]Item {
 	a.mu.Lock()
@@ -668,52 +783,64 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 	k.mu.Unlock()
 	needsRescan := false
 	var failures []error
+	references := make(map[string]int)
+	reusable := make(map[string]knowledgeDoc)
+	legacy := make(map[string]knowledgeDoc)
+	legacyIndexHashes := make(map[string]string)
 	for aid, doc := range records {
-		if _, ok := items[aid]; !ok {
-			if _, restored := a.knowledgeItem(aid); restored {
-				needsRescan = true
+		references[doc.FileID]++
+		if doc.Model != k.embedding || doc.FileID == "" || doc.Hash == "" || doc.Updating {
+			continue
+		}
+		if doc.IndexHash == "" {
+			doc.SourceID = aid
+			if item, ok := items[aid]; ok && doc.matches(item, k.embedding) {
+				doc.IndexHash = knowledgeIndexHash(knowledgeIndexText(item), k.embedding)
+			} else {
+				// The original may already have been removed. Its old revision hash
+				// can still prove that a replacement has identical contents.
+				if old := legacy[doc.Hash]; old.FileID == "" || doc.FileID < old.FileID {
+					legacy[doc.Hash] = doc
+				}
 				continue
 			}
-			// These files belong exclusively to the workstation. File deletion also
-			// cleans up a failed upload which was never linked to the knowledge base.
-			k.mu.Lock()
-			k.inFlight[aid] = true
-			k.mu.Unlock()
-			if err = k.request(ctx, "DELETE", "/api/v1/files/"+url.PathEscape(doc.FileID), nil, nil); err != nil {
-				var upstream *knowledgeHTTPError
-				if !errors.As(err, &upstream) || upstream.status != http.StatusNotFound {
-					k.mu.Lock()
-					delete(k.inFlight, aid)
-					k.mu.Unlock()
-					if ctx.Err() != nil {
-						return ctx.Err()
-					}
-					failures = append(failures, fmt.Errorf("清理文章 %s 的索引：%w", aid, err))
-					continue
-				}
-			}
-			k.mu.Lock()
-			delete(k.disk.Documents, aid)
-			delete(k.inFlight, aid)
-			err = k.saveLocked()
-			k.mu.Unlock()
-			if err != nil {
-				return err
-			}
-			if _, restored := a.knowledgeItem(aid); restored {
-				needsRescan = true
-			}
+		}
+		if old := reusable[doc.IndexHash]; old.FileID == "" || doc.FileID < old.FileID {
+			reusable[doc.IndexHash] = doc
 		}
 	}
 	articleIDs := make([]string, 0, len(items))
-	for aid := range items {
+	textHashes := make(map[string]string)
+	for aid, item := range items {
 		articleIDs = append(articleIDs, aid)
+		if !records[aid].matches(item, k.embedding) {
+			indexHash := knowledgeIndexHash(knowledgeIndexText(item), k.embedding)
+			textHashes[aid] = indexHash
+			if len(legacy) > 0 && reusable[indexHash].FileID == "" {
+				visitKnowledgeRevisionHashes(item, func(hash string) bool {
+					if doc, ok := legacy[hash]; ok {
+						doc.IndexHash = indexHash
+						reusable[indexHash] = doc
+						legacyIndexHashes[doc.FileID] = indexHash
+						return true
+					}
+					return false
+				})
+			}
+		}
 	}
 	sort.Slice(articleIDs, func(i, j int) bool {
-		if items[articleIDs[i]].Updated == items[articleIDs[j]].Updated {
-			return articleIDs[i] < articleIDs[j]
+		left, right := articleIDs[i], articleIDs[j]
+		// Acquire existing references before edits can replace their vectors.
+		leftReuses := reusable[textHashes[left]].FileID != ""
+		rightReuses := reusable[textHashes[right]].FileID != ""
+		if leftReuses != rightReuses {
+			return leftReuses
 		}
-		return items[articleIDs[i]].Updated > items[articleIDs[j]].Updated
+		if items[left].Updated == items[right].Updated {
+			return left < right
+		}
+		return items[left].Updated > items[right].Updated
 	})
 	for _, aid := range articleIDs {
 		if ctx.Err() != nil {
@@ -721,7 +848,10 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 		}
 		item := items[aid]
 		doc := records[aid]
-		if doc.matches(item, k.embedding) {
+		previousFile := doc.FileID
+		filename := knowledgeFilename(item.Title)
+		indexed := doc.matches(item, k.embedding)
+		if indexed && doc.Filename == filename {
 			continue
 		}
 		// A save can arrive during a long pass. Skip obsolete work and finish
@@ -735,18 +865,49 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 			return errors.New("Embedding 模型已变化，请使用独立数据目录建立新知识库，避免混用索引")
 		}
 		docErr := func() error {
-			k.mu.Lock()
-			k.inFlight[aid] = true
-			k.mu.Unlock()
-			defer func() { k.mu.Lock(); delete(k.inFlight, aid); k.mu.Unlock() }()
-			k.mu.Lock()
-			k.progress = "正在索引：" + firstNonEmpty(item.Title, "未命名文档")
-			k.mu.Unlock()
-			content := knowledgeContent(item)
+			indexHash := textHashes[aid]
+			if shared := reusable[indexHash]; shared.FileID != "" {
+				shared.Hash = knowledgeHash(item)
+				return k.saveDocument(aid, shared)
+			}
+			if !indexed {
+				if references[doc.FileID] > 1 && doc.FileID != "" {
+					// The other articles still point to this exact version.
+					doc = knowledgeDoc{}
+				} else if doc.FileID != "" && doc.Hash != "" && !doc.Updating {
+					indexedHash := firstNonEmpty(doc.IndexHash, legacyIndexHashes[doc.FileID])
+					if reusable[indexedHash].FileID == doc.FileID {
+						delete(reusable, indexedHash)
+					}
+					doc.Updating = true
+					if err := k.saveDocument(aid, doc); err != nil {
+						return err
+					}
+				}
+				k.mu.Lock()
+				k.inFlight[aid] = true
+				k.progress = "正在索引：" + firstNonEmpty(item.Title, "未命名文档")
+				k.mu.Unlock()
+				defer func() { k.mu.Lock(); delete(k.inFlight, aid); k.mu.Unlock() }()
+			}
+			if doc.FileID != "" && doc.Filename != filename {
+				if err := k.request(ctx, "POST", "/api/v1/files/"+url.PathEscape(doc.FileID)+"/rename", map[string]string{"filename": filename}, nil); err != nil {
+					return fmt.Errorf("更新附件名称：%w", err)
+				}
+				doc.Filename = filename
+			}
+			if indexed {
+				// Older files need only a metadata update. Their index remains available.
+				return k.saveDocument(aid, doc)
+			}
+			if doc.SourceID == "" {
+				doc.SourceID = aid
+			}
+			content := knowledgeIndexedFileContent(knowledgeIndexText(item), item, doc.SourceID)
 			if doc.FileID == "" {
 				var buffer bytes.Buffer
 				writer := multipart.NewWriter(&buffer)
-				part, e := writer.CreateFormFile("file", aid+".md")
+				part, e := writer.CreateFormFile("file", filename)
 				if e != nil {
 					return e
 				}
@@ -766,12 +927,9 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 					return errors.New("文件上传未返回 ID")
 				}
 				doc.FileID = uploaded.ID
+				doc.Filename = filename
 				// Persist the file ID before linking, so a failed add can be retried without another upload.
-				k.mu.Lock()
-				k.disk.Documents[aid] = doc
-				err = k.saveLocked()
-				k.mu.Unlock()
-				if err != nil {
+				if err := k.saveDocument(aid, doc); err != nil {
 					return err
 				}
 			} else {
@@ -788,24 +946,57 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 			}
 			doc.Hash = knowledgeHash(item)
 			doc.Model = k.embedding
-			k.mu.Lock()
-			k.disk.Documents[aid] = doc
-			err = k.saveLocked()
-			if err == nil {
-				delete(k.inFlight, aid)
-			}
-			k.mu.Unlock()
-			if err != nil {
-				return err
-			}
-			return nil
+			doc.IndexHash = indexHash
+			doc.Updating = false
+			return k.saveDocument(aid, doc)
 		}()
+		k.mu.Lock()
+		stored := k.disk.Documents[aid]
+		k.mu.Unlock()
+		if stored.FileID != previousFile {
+			references[previousFile]--
+			references[stored.FileID]++
+		}
+		if docErr == nil && stored.IndexHash != "" && reusable[stored.IndexHash].FileID == "" {
+			reusable[stored.IndexHash] = stored
+		}
 		if docErr != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			failures = append(failures, fmt.Errorf("文档「%s」：%w", firstNonEmpty(item.Title, "未命名文档"), docErr))
 		}
+	}
+	// Process removals after matches so a copy can inherit an index in the same
+	// scan that drops its original article.
+	var removedArticles []string
+	for aid := range records {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, ok := items[aid]; ok {
+			continue
+		}
+		if _, restored := a.knowledgeItem(aid); restored {
+			needsRescan = true
+			continue
+		}
+		if err := k.saveDocument(aid, knowledgeDoc{}); err != nil {
+			failures = append(failures, fmt.Errorf("清理文章 %s 的索引：%w", aid, err))
+		}
+		removedArticles = append(removedArticles, aid)
+	}
+	if err := k.cleanRetiredKnowledgeFiles(ctx); err != nil {
+		failures = append(failures, err)
+	}
+	for _, aid := range removedArticles {
+		if _, restored := a.knowledgeItem(aid); restored {
+			needsRescan = true
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	k.mu.Lock()
 	refreshed := k.scanVersion != version
@@ -817,6 +1008,39 @@ func (k *Knowledge) syncDocuments(ctx context.Context, a *App) error {
 		return fmt.Errorf("%d 篇文档索引同步失败，将在下次同步重试：%w", len(failures), errors.Join(failures...))
 	}
 	return nil
+}
+
+func (k *Knowledge) deleteKnowledgeFile(ctx context.Context, fileID string) error {
+	err := k.request(ctx, "DELETE", "/api/v1/files/"+url.PathEscape(fileID), nil, nil)
+	var upstream *knowledgeHTTPError
+	if errors.As(err, &upstream) && upstream.status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+func (k *Knowledge) cleanRetiredKnowledgeFiles(ctx context.Context) error {
+	k.mu.Lock()
+	files := make([]string, 0, len(k.disk.RetiredFiles))
+	for fileID := range k.disk.RetiredFiles {
+		files = append(files, fileID)
+	}
+	k.mu.Unlock()
+	var failures []error
+	for _, fileID := range files {
+		if err := k.deleteKnowledgeFile(ctx, fileID); err != nil {
+			failures = append(failures, fmt.Errorf("清理索引文件 %s：%w", fileID, err))
+			continue
+		}
+		k.mu.Lock()
+		delete(k.disk.RetiredFiles, fileID)
+		if err := k.saveLocked(); err != nil {
+			k.disk.RetiredFiles[fileID] = true
+			failures = append(failures, err)
+		}
+		k.mu.Unlock()
+	}
+	return errors.Join(failures...)
 }
 func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeSource, error) {
 	k := a.knowledge
@@ -861,8 +1085,21 @@ func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeS
 	}
 	k.mu.Unlock()
 	byFile := map[string]string{}
+	owners := map[string]string{}
+	for _, doc := range records {
+		if doc.SourceID != "" {
+			owners[doc.FileID] = doc.SourceID
+		}
+	}
 	for aid, doc := range records {
-		byFile[doc.FileID] = aid
+		if item, ok := items[aid]; !ok || !doc.matches(item, k.embedding) {
+			continue
+		}
+		previous := byFile[doc.FileID]
+		owner := owners[doc.FileID]
+		if previous == "" || aid == owner || (previous != owner && aid < previous) {
+			byFile[doc.FileID] = aid
+		}
 	}
 	sources := []knowledgeSource{}
 	for group, docs := range out.Documents {
@@ -873,7 +1110,10 @@ func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeS
 			fid, _ := out.Metadatas[group][index]["file_id"].(string)
 			aid := byFile[fid]
 			item, ok := items[aid]
-			if !ok || !records[aid].matches(item, k.embedding) {
+			if !ok {
+				continue
+			}
+			if content = knowledgeSnippet(content, firstNonEmpty(owners[fid], aid)); strings.TrimSpace(content) == "" {
 				continue
 			}
 			sources = append(sources, knowledgeSource{Hash: knowledgeHash(item), ArticleID: item.ID, Title: firstNonEmpty(item.Title, "未命名文档"), Content: content, URL: "/writing/articles/" + item.ID})
@@ -1012,7 +1252,10 @@ func (a *App) knowledgeContext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var form struct {
-		Query string `json:"query"`
+		Query        string   `json:"query"`
+		ArticleIDs   []string `json:"articleIds"`
+		ListImages   bool     `json:"listImages"`
+		AttachImages bool     `json:"attachImages"`
 	}
 	if !decode(w, r, &form) {
 		return
@@ -1021,10 +1264,69 @@ func (a *App) knowledgeContext(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "问题过长")
 		return
 	}
-	sources, err := a.knowledgeRetrieve(r.Context(), form.Query)
-	if err != nil {
-		fail(w, 503, err.Error())
-		return
+	ids := form.ArticleIDs
+	var sources []knowledgeSource
+	result := map[string]any{}
+	if len(ids) > 0 {
+		var missing []string
+		sources, missing = a.knowledgeLinkedArticles(ids)
+		result["missingArticleIds"] = missing
+	} else {
+		var err error
+		sources, err = a.knowledgeRetrieve(r.Context(), form.Query)
+		if err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
 	}
-	reply(w, 200, map[string]any{"sources": sources})
+	result["sources"] = sources
+	if form.ListImages {
+		articles, err := k.rankKnowledgeImages(r.Context(), form.Query, a.knowledgeArticleImages(sources))
+		if err != nil {
+			result["imageSearchUnavailable"] = true
+		}
+		result["imageArticles"] = articles
+		if form.AttachImages {
+			result["imageAssets"] = a.knowledgeImageAssets(articles)
+		}
+	}
+	reply(w, 200, result)
+}
+
+func (a *App) knowledgeLinkedArticles(ids []string) ([]knowledgeSource, []string) {
+	items := a.knowledgeItems()
+	sources := []knowledgeSource{}
+	missing := []string{}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		item, ok := items[id]
+		if !ok {
+			missing = append(missing, id)
+			continue
+		}
+		title := firstNonEmpty(strings.TrimSpace(item.Title), "未命名文档")
+		sources = append(sources, knowledgeSource{ArticleID: item.ID, Title: title, URL: "/writing/articles/" + item.ID})
+	}
+	// Share the context budget across linked articles, retaining whole UTF-8 characters.
+	budget := 48 << 10
+	for i := range sources {
+		source := &sources[i]
+		item := items[source.ArticleID]
+		source.Content = firstNonEmpty(ConvertTipTapToMarkdown(item.Content, ""), strings.TrimSpace(item.Text))
+		limit := budget / (len(sources) - i)
+		if len(source.Content) > limit {
+			end := limit
+			for end > 0 && !utf8.RuneStart(source.Content[end]) {
+				end--
+			}
+			source.Content = source.Content[:end]
+			source.Excerpt = true
+		}
+		budget -= len(source.Content)
+	}
+	return sources, missing
 }

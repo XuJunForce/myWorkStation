@@ -13,6 +13,7 @@ import (
 type documentVersionSummary struct {
 	Version      int      `json:"version"`
 	Time         string   `json:"time"`
+	EditedAt     string   `json:"editedAt,omitempty"`
 	Changes      []string `json:"changes,omitempty"`
 	RestoredFrom int      `json:"restoredFrom,omitempty"`
 }
@@ -149,7 +150,7 @@ func (a *App) documentHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		previous = &prior
 	}
-	reply(w, http.StatusOK, map[string]any{"snapshot": snapshot, "previous": previous})
+	reply(w, http.StatusOK, map[string]any{"snapshot": snapshot, "previous": previous, "entry": versions[index]})
 }
 
 func (a *App) listDocumentVersions(w http.ResponseWriter, r *http.Request, x Item, versions []documentVersionSummary) {

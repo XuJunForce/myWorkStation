@@ -57,20 +57,22 @@ type Item struct {
 	Warning       string          `json:"warning,omitempty"`
 }
 type State struct {
-	Version int                                 `json:"version"`
-	Items   []Item                              `json:"items"`
-	History map[string][]documentVersionSummary `json:"history,omitempty"`
+	Version            int                                     `json:"version"`
+	Items              []Item                                  `json:"items"`
+	History            map[string][]documentVersionSummary     `json:"history,omitempty"`
+	DocumentOperations map[string]map[string]documentOperation `json:"documentOperations,omitempty"`
 }
 type App struct {
-	libraries *libraryManager
-	dpsk      *DPSK
-	mu        sync.Mutex
-	root      string
-	state     State
-	monitor   *MonitorStore
-	agents    *AgentHub
-	vectors   *VectorStore
-	knowledge *Knowledge
+	libraries       *libraryManager
+	dpsk            *DPSK
+	mu              sync.Mutex
+	root            string
+	state           State
+	documentUpdates chan struct{}
+	monitor         *MonitorStore
+	agents          *AgentHub
+	vectors         *VectorStore
+	knowledge       *Knowledge
 }
 
 var validID = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -169,14 +171,30 @@ func (a *App) persist(s State) error {
 	if s.History == nil {
 		s.History = a.state.History
 	}
+	if s.DocumentOperations == nil {
+		s.DocumentOperations = a.state.DocumentOperations
+	}
 	var removed []string
 	if len(s.Items) < len(a.state.Items) {
 		s.History, removed = historyAfterPurge(a.state.Items, s.Items, s.History)
+		if len(s.DocumentOperations) > 0 {
+			operations := make(map[string]map[string]documentOperation, len(s.DocumentOperations))
+			for _, item := range s.Items {
+				if clients := s.DocumentOperations[item.ID]; clients != nil {
+					operations[item.ID] = clients
+				}
+			}
+			s.DocumentOperations = operations
+		}
 	}
 	if e := writeLibraryFile(filepath.Join(a.root, "library.json"), s, true); e != nil {
 		return e
 	}
 	a.state = s
+	if a.documentUpdates != nil {
+		close(a.documentUpdates)
+		a.documentUpdates = nil
+	}
 	for _, key := range removed {
 		if e := os.RemoveAll(a.documentHistoryDir(key)); e != nil {
 			log.Printf("清理文档历史失败 (%s): %v", key, e)
@@ -493,8 +511,30 @@ func (a *App) item(w http.ResponseWriter, r *http.Request) {
 		fail(w, 405, "不支持此操作")
 		return
 	}
+	var fields map[string]json.RawMessage
+	limit := int64(12 << 20)
+	if r.Header.Get("X-Document-Sync") == "1" {
+		limit = 25 << 20 // A sync request includes both the base and edited fields.
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := json.NewDecoder(r.Body).Decode(&fields); err != nil || fields == nil {
+		fail(w, 400, "请求格式错误或文档内容过大")
+		return
+	}
+	if raw, ok := fields["sync"]; ok {
+		var op documentSyncRequest
+		if err := json.Unmarshal(raw, &op); err != nil {
+			fail(w, 400, "文档编辑操作格式无效")
+			return
+		}
+		delete(fields, "sync")
+		a.applyDocumentOperation(w, idx, fields, op)
+		return
+	}
 	var x Item
-	if !decode(w, r, &x) {
+	raw, _ := json.Marshal(fields)
+	if err := json.Unmarshal(raw, &x); err != nil {
+		fail(w, 400, "请求格式错误")
 		return
 	}
 	var code int
@@ -769,8 +809,23 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		reply(w, 201, map[string]string{"url": "/api/assets/" + key, "type": typ})
 		return
 	}
-	ext := ""
-	switch typ {
+	url, e := a.saveImage(b)
+	if errors.Is(e, errUnsupportedImage) {
+		fail(w, 400, e.Error())
+		return
+	}
+	if e != nil {
+		fail(w, 500, "图片保存失败")
+		return
+	}
+	reply(w, 201, map[string]string{"url": url})
+}
+
+var errUnsupportedImage = errors.New("支持 PNG、JPEG、GIF、WebP 图片")
+
+func (a *App) saveImage(data []byte) (string, error) {
+	var ext string
+	switch http.DetectContentType(data) {
 	case "image/png":
 		ext = ".png"
 	case "image/jpeg":
@@ -780,15 +835,13 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	case "image/webp":
 		ext = ".webp"
 	default:
-		fail(w, 400, "支持 PNG、JPEG、GIF、WebP 图片")
-		return
+		return "", errUnsupportedImage
 	}
-	key += ext
-	if e = os.WriteFile(filepath.Join(a.root, "assets", key), b, 0600); e != nil {
-		fail(w, 500, "图片保存失败")
-		return
+	key := id() + ext
+	if err := os.WriteFile(filepath.Join(a.root, "assets", key), data, 0600); err != nil {
+		return "", err
 	}
-	reply(w, 201, map[string]string{"url": "/api/assets/" + key})
+	return "/api/assets/" + key, nil
 }
 func (a *App) files(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
@@ -837,10 +890,12 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("POST /api/duplicate", a.duplicate)
 	m.HandleFunc("POST /api/trash", a.trash)
 	m.HandleFunc("/api/items/{id}", a.item)
+	m.HandleFunc("GET /api/items/events", a.documentEvents)
 	m.HandleFunc("GET /api/items/{id}/history", a.documentHistory)
 	m.HandleFunc("GET /api/items/{id}/history/{version}", a.documentHistory)
 	m.HandleFunc("POST /api/items/{id}/history/{version}/restore", a.documentHistory)
 	m.HandleFunc("POST /api/upload", a.upload)
+	m.HandleFunc("POST /api/upload/feishu-image", a.importFeishuImage)
 	m.HandleFunc("GET /api/monitor", a.monitorGet)
 	m.HandleFunc("GET /api/monitor/history", a.monitorHistory)
 	m.HandleFunc("GET /api/monitor/views", a.monitorListViews)
@@ -868,6 +923,7 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("POST /api/agents/channels", a.agentsCreateChannel)
 	m.HandleFunc("PUT /api/agents/channels/{id}", a.agentsUpdateChannel)
 	m.HandleFunc("DELETE /api/agents/channels/{id}", a.agentsDeleteChannel)
+	m.HandleFunc("POST /api/agents/tasks", a.agentsCreateTask)
 	m.HandleFunc("POST /api/agents/tasks/{id}", a.agentsTaskAction)
 	m.HandleFunc("POST /api/agents/runs/{id}/stop", a.agentsStopRun)
 	m.HandleFunc("POST /api/agents/members", a.agentsCreateAgent)
@@ -957,6 +1013,7 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("POST /api/v1/agents/channels", a.agentsCreateChannel)
 	m.HandleFunc("PUT /api/v1/agents/channels/{id}", a.agentsUpdateChannel)
 	m.HandleFunc("DELETE /api/v1/agents/channels/{id}", a.agentsDeleteChannel)
+	m.HandleFunc("POST /api/v1/agents/tasks", a.agentsCreateTask)
 	m.HandleFunc("POST /api/v1/agents/tasks/{id}", a.agentsTaskAction)
 	m.HandleFunc("POST /api/v1/agents/runs/{id}/stop", a.agentsStopRun)
 	m.HandleFunc("POST /api/v1/agents/members", a.agentsCreateAgent)
