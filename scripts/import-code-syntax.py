@@ -2,7 +2,7 @@
 from pathlib import Path
 import re,json,sys
 root=Path(__file__).resolve().parent.parent
-source=Path(sys.argv[1] if len(sys.argv)>1 else '../quiet-md')
+source=Path(sys.argv[1] if len(sys.argv)>1 else Path(__file__).resolve().parents[2] / 'quiet-md')
 s=(source/'src/highlight.rs').read_text()
 quoted=r'"(?:\\.|[^"\\])*"'
 strings=lambda value:[json.loads(x) for x in re.findall(quoted,value)]

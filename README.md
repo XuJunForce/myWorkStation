@@ -1,14 +1,27 @@
 # myWorkStation
 
-本地优先的个人工作站，包含写作、数据监控、多 Agent 协作、DPSK 与知识问答。前端使用 React、TypeScript 和 Tiptap，后端使用 Go 标准库。
+本地优先的个人工作站，包含写作、数据监控、多 Agent 协作、DPSK 与知识问答。前端使用 React、TypeScript 和 Tiptap，后端使用 Go，Agent 工作区和监控数据由本机 MySQL 保存。
 
 ## 启动
 
-在项目目录执行以下命令。需要 Node.js 22+、npm 和 Go 1.24+。启动脚本优先使用系统 Go，也支持项目内的 `.tools/go`。缺少前端依赖时，脚本会按照 `package-lock.json` 安装。
+首次安装请准备 Git、Go 1.24+、Node.js、npm、pnpm 和 uv。完整安装建议使用 Node 24.22.3+（24.x）或 26.13.1+、pnpm 11。Go 也可放在项目的 `.tools/go`。macOS 上安装 Xcode 命令行工具，并准备 Homebrew 或 MySQL 8.4。首次安装会联网下载第三方源码和依赖、执行构建脚本，需要数 GB 磁盘空间。
 
 ```bash
+npm run setup
 npm start
 ```
+
+`npm run setup` 只用于安装。没有找到 MySQL 时会尝试用 Homebrew 安装 `mysql@8.4`，跳过全局数据库初始化，不注册常驻服务。其他环境请先安装 MySQL 8.4，可用 `MWS_MYSQLD` 指定 mysqld 的绝对路径。工作站只在取得入口端口和数据目录锁后启动自己的数据库。以后只需 `npm start`，首次启动缺少前端依赖时自动执行 `npm ci`。
+
+| 命令 | 作用 |
+|---|---|
+| `npm run services:paths` | 显示每个项目的绝对目录和锁定的 Git 提交号 |
+| `npm run services:fetch` | 从 GitHub 下载三个指定提交，校验版本后放入 `.tools/services/` |
+| `npm run services:setup` | 下载、安装依赖并构建三个项目 |
+| `npm run services:dpsk` | 单独准备 DeepSeek Harness |
+| `npm run services:knowledge` | 单独准备 Open WebUI 和 Open Terminal |
+
+版本锁定在 [scripts/services.sh](scripts/services.sh)。重复下载复用相同提交，已有目录版本不符时会停止。设置 `MWS_DPSK_REPO`、`MWS_OPENWEBUI_REPO` 或 `MWS_OPEN_TERMINAL_REPO` 可指定已有源码的绝对路径。安装和启动请使用同一套环境变量。自定义目录由用户管理，安装命令会在其中构建。三个项目的源码、虚拟环境及构建产物不纳入工作站 Git。
 
 浏览器入口为 [127.0.0.1:47821](http://127.0.0.1:47821)。工作站构建前端和后端，并统一启动、监护和停止已配置的 Harness 与 Open WebUI。重复运行会识别并复用同一数据目录的现有工作站。按 Ctrl+C 停止工作站及其管理的进程。安装与设置步骤见本页的 DPSK 和知识问答章节。
 
@@ -52,14 +65,15 @@ data/
   libraries.json              自定义文档库的位置
   assets/                     本地上传
   originals/                  导入的原始文件
-  agents.json                 Agent、任务、队列与近期消息
-  agents-history-<id>.json     由 agents.json 引用的消息归档
-  monitor.json                监控配置
-  monitor-history/            监控历史
+  mysql/                      私有 MySQL 实例、访问凭据和日志
   openwebui/                  本机知识问答数据
 ```
 
-备份前，确认当前文档和 Agent 后台结果已保存，然后关闭工作站，复制完整的 `data/`。另外备份 `libraries.json` 指向的自定义文档库目录。恢复时，在工作站停止的情况下将整份备份还原到原目录或指定的新数据目录，再启动。保留 `agents.json` 引用的归档文件以及外部 Agent 凭据文件，并妥善保护备份里的本机连接信息。
+每个数据目录对应独立的 MySQL 实例，仅通过私有 Unix 套接字连接。库名为 `workstation`，`workspace_documents` 存储工作区、消息归档、监控配置和保存的视图，`monitor_history` 存储采样与聚合批次。新工作区只有可编辑的本机所有者、公共频道和收件箱。新监控画板无分组、无指标、无采集任务。
+
+旧版首次启动在一个事务中导入 `agents.json`、其引用的 `agents-history-*.json`、`monitor.json`、`monitor-views.json` 和 `monitor-history/`。成功后仅从 MySQL 读取这些数据，旧文件留作迁移前备份。已有成员、提醒和监控项都会保留。若只希望导入和检查，请停服后执行 `npm start -- -migrate-only`。MySQL 启动失败可检查 `data/mysql/server.log`。
+
+备份前，确认当前文档和 Agent 后台结果已保存，然后关闭工作站，复制完整的 `data/`。另外备份 `libraries.json` 指向的自定义文档库目录。恢复时，在工作站停止的情况下将整份备份还原到原目录或指定的新数据目录，再启动。完整保留 `mysql/`（含 password）和外部 Agent 凭据文件，并妥善保护备份里的本机连接信息。
 
 文档保存采用临时文件写入、文件同步和原子替换。浏览器的本地草稿是额外的恢复副本，写入冲突时可通过横幅的「备份草稿」下载 JSON。服务启动遇到损坏的文档库或 Agent 工作区时会保留数据并报告错误。
 
@@ -87,7 +101,7 @@ npx playwright install chromium
 npm test
 ```
 
-`npm test` 依次执行前端生产构建、Go race 测试、Go vet 和 Playwright。每次都在独立目录构建前端和测试服务。E2E 使用临时数据目录、默认端口 47822 和离线 Agent，停用真实 Harness、知识问答后台进程及内置监控探针。端口已占用时会报错，可用 `MWS_TEST_PORT` 指定空闲端口。可选的 `MWS_BROWSER_PATH` 用于指定浏览器可执行文件。GitHub Actions 使用同一套命令验收。
+`npm test` 依次执行前端生产构建、Go race 测试、Go vet 和 Playwright。每次都在独立目录构建前端和测试服务。可用 `MWS_TEST_MYSQL=1 go test ./server -run TestWorkspaceMySQL -count=1` 额外验证临时 MySQL 的迁移和重启。E2E 使用单独的测试样例、临时数据目录、默认端口 47822 和离线 Agent，停用真实 Harness、知识问答后台进程及内置监控探针。端口已占用时会报错，可用 `MWS_TEST_PORT` 指定空闲端口。可选的 `MWS_BROWSER_PATH` 用于指定浏览器可执行文件。GitHub Actions 使用同一套命令验收。
 
 ```bash
 npm run test:e2e -- tests/agent-storage.spec.ts
@@ -134,7 +148,7 @@ npm run dev
 
 左侧 **DPSK** 标签嵌入本机的原版 DeepSeek Harness Web 应用，使用独立进程、原版认证和插件系统；切换工作台标签时保留页面。工作台服务每次启动（包括重启或更新后）都会自动启动 Harness，使用已安装的版本；若启动失败，DPSK 页面显示原因，可修复后点击「启动本机 Harness」重试。在原版界面选择本地工作区并配置模型凭据，即可使用该 Web profile 提供的会话、文件、终端、工具、技能、MCP、插件和其他功能。模型与第三方服务仍需各自凭据及运行环境。
 
-默认源码路径为工作台目录旁的 `deepseek-harness`；可用环境变量 `MWS_DPSK_REPO` 指定。首次使用先在该目录执行 `pnpm install && pnpm run build`（Node 24.9+），再启动工作台。服务仅监听 `127.0.0.1:3080`，此端口需空闲。工作台负责启动和停止自己创建的进程，启动日志位于数据目录的 `dpsk.log`，其中启动令牌会被遮蔽。连接成功后，原版界面直接铺满工作区，不显示额外顶栏。
+首次安装使用 `.tools/services/deepseek-harness`。已有的工作站更新版本仍从数据目录的 `dpsk-versions/` 加载。服务仅监听 `127.0.0.1:3080`，此端口需空闲。工作台负责启动和停止自己创建的进程，启动日志位于数据目录的 `dpsk.log`，其中启动令牌会被遮蔽。连接成功后，原版界面直接铺满工作区，不显示额外顶栏。
 
 DPSK 直接复用原版 Web profile，不维护功能子集或另外复制一份 UI。原版 Desktop 专属功能及依赖系统权限、浏览器权限或外部服务的能力，仍以 Harness 原版要求为准。
 
@@ -148,6 +162,6 @@ DPSK 的浅色/深色主题跟随工作台设置（包括跟随系统），通�
 
 左侧「知识问答」嵌入原版 Open WebUI，保留模型选择、历史会话、引用与流式回答。服务随工作站自动启动，文档保存后触发增量检查，每 15 分钟另有定期同步。移动和排序可复用既有索引，索引更新期间仍可提问。Embedding 使用 Ollama 的 `qwen3-embedding:8b`，回答使用所选本地对话模型。
 
-支持在原版「管理设置 → 连接」中新增自定义 API，连接在重启后保留。选择输入框旁的「终端 → 本机 CLI · Codex / Claude Code」后，可从模型选择器使用本机 CLI 进行知识库对话和多轮续聊。Claude CLI 已同步桌面端的第三方 DeepSeek 配置，无需 Claude 账号登录。
+支持在原版「管理设置 → 连接」中新增自定义 API，连接在重启后保留。选择输入框旁的「终端 → 本机 CLI · Codex / Claude Code」后，可从模型选择器使用本机 CLI 进行知识库对话和多轮续聊。CLI 使用当前机器各自的登录与模型配置。
 
-首次执行 `bash scripts/setup-openwebui.sh` 安装后端、官方 Open Terminal 并构建原版前端。同步数据、配置、服务生命周期及接口详见 [docs/OPENWEBUI.md](docs/OPENWEBUI.md)。
+首次执行 `npm run services:knowledge` 安装后端、官方 Open Terminal 并构建原版前端。同步数据、配置、服务生命周期及接口详见 [docs/OPENWEBUI.md](docs/OPENWEBUI.md)。

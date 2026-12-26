@@ -58,6 +58,8 @@ type MonitorBoard struct {
 }
 
 type MonitorStore struct {
+	committed          []byte
+	db                 *workspaceDB
 	collectMu          sync.Mutex
 	mu                 sync.Mutex
 	root               string
@@ -73,13 +75,13 @@ func fptr(v float64) *float64 { return &v }
 func defaultMonitorBoard() MonitorBoard {
 	return MonitorBoard{Version: 1, Groups: []MonitorGroup{}, Widgets: []MonitorWidget{}, Settings: MonitorSettings{RefreshSeconds: 10}}
 }
-func openMonitorStore(root string) (*MonitorStore, error) {
-	ms := &MonitorStore{
+func openMonitorStore(root string) (*MonitorStore, error) { return loadMonitorStore(root, nil) }
+func loadMonitorStore(root string, db *workspaceDB) (*MonitorStore, error) {
+	ms := &MonitorStore{db: db,
 		root:  root,
 		board: defaultMonitorBoard(),
 	}
-	p := filepath.Join(root, "monitor.json")
-	b, err := os.ReadFile(p)
+	b, err := db.read(root, "monitor.json")
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -88,12 +90,15 @@ func openMonitorStore(root string) (*MonitorStore, error) {
 		if e := json.Unmarshal(b, &loaded); e != nil {
 			return nil, fmt.Errorf("读取监控配置失败: %w", e)
 		}
-		if loaded.Version != 1 || len(loaded.Groups) == 0 {
+		if loaded.Version != 1 || len(loaded.Groups) == 0 && len(loaded.Widgets) > 0 {
 			return nil, fmt.Errorf("不支持的监控配置版本或分组为空")
+		}
+		if loaded.Groups == nil {
+			loaded.Groups = []MonitorGroup{}
 		}
 		ms.board = loaded
 		for _, widget := range loaded.Widgets {
-			if widget.Source == nil {
+			if widget.Source == nil && db == nil {
 				backup, e := os.OpenFile(filepath.Join(root, "monitor.before-sources.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 				if e != nil && !os.IsExist(e) {
 					return nil, e
@@ -118,15 +123,19 @@ func openMonitorStore(root string) (*MonitorStore, error) {
 	if err := ms.persist(); err != nil {
 		return nil, err
 	}
-	history, fresh, err := openMonitorHistory(root)
+	history, fresh, err := loadMonitorHistory(root, db)
 	if err != nil {
 		return nil, err
 	}
 	ms.history = history
 	if fresh {
-		history.backfill(ms.board.Widgets, ms.board.Settings.RefreshSeconds)
+		if err := history.backfill(ms.board.Widgets, ms.board.Settings.RefreshSeconds); err != nil {
+			return nil, err
+		}
 	}
-	_ = history.Compact(time.Now())
+	if err := history.Compact(time.Now()); err != nil {
+		return nil, err
+	}
 	return ms, nil
 }
 
@@ -151,26 +160,18 @@ func (ms *MonitorStore) persist() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(ms.root, ".monitor-*")
-	if err != nil {
+	if err = ms.db.save(ms.root, "monitor.json", b); err != nil {
+		// A failed edit must not be persisted by the next collection cycle.
+		if ms.committed != nil {
+			var prior MonitorBoard
+			if json.Unmarshal(ms.committed, &prior) == nil {
+				ms.board = prior
+			}
+		}
 		return err
 	}
-	name := f.Name()
-	defer os.Remove(name)
-	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(b)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	ce := f.Close()
-	if err == nil {
-		err = ce
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(name, filepath.Join(ms.root, "monitor.json"))
+	ms.committed = b
+	return nil
 }
 
 func appendHistory(hist []float64, v float64) []float64 {
@@ -422,7 +423,7 @@ func (a *App) monitorCreateWidget(w http.ResponseWriter, r *http.Request) {
 		if len(a.monitor.board.Groups) > 0 {
 			group = a.monitor.board.Groups[0].ID
 		} else {
-			group = "host"
+			group = "group-" + id()[:10]
 		}
 	}
 	kind := req.Kind
@@ -486,6 +487,9 @@ func (a *App) monitorCreateWidget(w http.ResponseWriter, r *http.Request) {
 		nw.Source = &MonitorSource{Type: "manual", IntervalSeconds: 10, TimeoutSeconds: 5}
 	}
 	nw.Status = computeWidgetStatus(nw)
+	if len(a.monitor.board.Groups) == 0 {
+		a.monitor.board.Groups = []MonitorGroup{{ID: group, Name: "默认分组"}}
+	}
 	a.monitor.board.Widgets = append(a.monitor.board.Widgets, nw)
 	if err := a.monitor.persist(); err != nil {
 		fail(w, 500, "保存监控项失败: "+err.Error())
@@ -586,7 +590,7 @@ func (a *App) monitorDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	a.monitor.mu.Lock()
 	defer a.monitor.mu.Unlock()
 	gid := r.PathValue("id")
-	if len(a.monitor.board.Groups) <= 1 {
+	if len(a.monitor.board.Groups) <= 1 && len(a.monitor.board.Widgets) > 0 {
 		fail(w, 400, "至少保留一个监控分组")
 		return
 	}

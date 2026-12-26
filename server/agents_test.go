@@ -11,7 +11,7 @@ import (
 func agentApp(t *testing.T) (*App, string) {
 	t.Helper()
 	root := t.TempDir()
-	a, e := openStore(root)
+	a, e := openFixtureStore(root)
 	if e != nil {
 		t.Fatal(e)
 	}

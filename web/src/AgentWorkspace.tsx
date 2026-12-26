@@ -482,9 +482,10 @@ export function AgentHubView({
   const channelById = useMemo(() => new Map((ws?.channels || []).map(c => [c.id, c])), [ws?.channels])
   const messageById = useMemo(() => new Map((view.jobs || []).map(m => [m.id, m])), [view.jobs])
 
+  const currentUser = ws?.humans?.find(h => h.id === 'user') ?? { name: '我', handle: 'user', color: '#0198a7' }
   const author = useCallback(
     (id: string) => {
-      if (id === 'user') return { name: 'TestOwner', color: '#0198a7', handle: 'TestOwner', isAgent: false, runtime: '' }
+      if (id === 'user') return { ...currentUser, isAgent: false, runtime: '' }
       if (id === 'system') return { name: '系统', color: '#8a8f98', handle: 'System', isAgent: false, runtime: '' }
       if (id === 'inbox') return { name: '收件箱路由', color: '#0ea5e9', handle: 'Router', isAgent: false, runtime: '' }
       const a = agentById.get(id)
@@ -500,7 +501,7 @@ export function AgentHubView({
           }
         : { name: ws?.formerAgents?.find(fa => fa.id === id)?.name || id, color: ws?.formerAgents?.find(fa => fa.id === id)?.color || '#8a8f98', handle: ws?.formerAgents?.some(fa => fa.id === id) ? '已删除的 Agent' : '', isAgent: !!ws?.formerAgents?.some(fa => fa.id === id), runtime: '' }
     },
-    [agentById, ws?.formerAgents]
+    [agentById, ws?.formerAgents, currentUser]
   )
   const activeRuns = useMemo(() => {
     const runs: AgentRun[] = []
@@ -1648,7 +1649,7 @@ export function AgentHubView({
                               <em>{STATUS_LABEL[task.status]}</em>
                               {task.assignee && (
                                 <span className="raft-task-owner">
-                                  {task.assignee === 'user' ? '@TestOwner' : `@${agentById.get(task.assignee)?.handle || task.assignee}`}
+                                  {task.assignee === 'user' ? '@' + currentUser.handle : `@${agentById.get(task.assignee)?.handle || task.assignee}`}
                                 </span>
                               )}
                             </button>
@@ -1863,7 +1864,7 @@ export function AgentHubView({
                       onToggleAsTask={setAsTask}
                       requireApproval={requireApproval}
                       onToggleRequireApproval={setRequireApproval}
-                      currentUser={{ name: 'TestOwner', handle: 'TestOwner', color: '#0198a7' }}
+                      currentUser={currentUser}
                     />}
                   </div>
                 </>
@@ -2010,7 +2011,7 @@ export function AgentHubView({
               onCreate={() => setCreateAgentModal(true)}
               onDM={id => {setRail('chat');setNav({kind:'dm',agentId:id})}}
               mutate={mutate}
-              renderDetail={agent => <AgentDetailContent key={agent.id}
+              renderDetail={agent => <AgentDetailContent ownerName={currentUser.name} key={agent.id}
                 agent={agent} computer={computer}
                 reminders={(ws.reminders||[]).filter(r=>r.agentId===agent.id)}
                 traces={ws.traces.filter(t=>t.actor===agent.id)}
@@ -2096,7 +2097,7 @@ export function AgentHubView({
               <i aria-hidden="true" />
             </button>
             {showDetails ? (
-              <ChannelDetails
+              <ChannelDetails owner={currentUser}
                 key={channel.id}
                 channel={channel}
                 agents={ws.agents}
@@ -2154,7 +2155,7 @@ export function AgentHubView({
 
       {/* Agent Profile Modal (100% compatible with E2E dialog contract + full Raft tabs) */}
       {profile && agentById.get(profile) && (
-        <AgentProfileModal
+        <AgentProfileModal ownerName={currentUser.name}
           agent={agentById.get(profile)!}
           computer={computer}
           reminders={(ws.reminders || []).filter(r => r.agentId === profile)}
@@ -2323,7 +2324,7 @@ function ArtifactPanel({
             }}
           >
             <input
-              placeholder="引用原文片段（可选，如：雷电磁盘温度维持在 46°C）"
+              placeholder="引用原文片段（可选）"
               value={anchor}
               onChange={e => setAnchor(e.target.value)}
             />

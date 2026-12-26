@@ -195,7 +195,7 @@ export function ThreadPane({
                 onChange={e => void onTask(task.id, { action: 'assign', agent: e.target.value })}
               >
                 <option value="">未指派 (Unassigned)</option>
-                <option value="user">TestOwner (我)</option>
+                <option value="user">{author('user').name} (我)</option>
                 {agents
                   .filter(a => a.enabled)
                   .map(a => (
@@ -302,7 +302,7 @@ export function ThreadPane({
         <div ref={end} />
       </div>
 
-      {!root.recalled && <Composer
+      {!root.recalled && <Composer currentUser={author('user')}
         agents={agents.filter(a => channel.members.includes(a.id))}
         value={text}
         onChange={setText}

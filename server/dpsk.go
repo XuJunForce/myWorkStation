@@ -37,7 +37,7 @@ func newDPSK(root string) *DPSK {
 	repo := os.Getenv("MWS_DPSK_REPO")
 	if repo == "" {
 		cwd, _ := os.Getwd()
-		repo = filepath.Join(filepath.Dir(cwd), "deepseek-harness")
+		repo = filepath.Join(cwd, ".tools", "services", "deepseek-harness")
 	}
 	d := &DPSK{state: "stopped", repo: repo, logPath: filepath.Join(root, "dpsk.log"), updatePath: filepath.Join(root, "dpsk-update.json")}
 	d.loadUpdateState()
@@ -105,11 +105,11 @@ func (d *DPSK) startProcess() (int, error) {
 	}
 	if _, err := os.Stat(filepath.Join(d.repo, "apps/cli/src/bin.ts")); err != nil {
 		d.mu.Unlock()
-		return 400, fmt.Errorf("%s", "找不到 Harness 源码，请设置 MWS_DPSK_REPO 后重启工作台")
+		return 400, fmt.Errorf("%s", "找不到 Harness 源码，请运行 npm run services:dpsk 后重试")
 	}
 	if _, err := os.Stat(filepath.Join(d.repo, "apps/web/dist/index.html")); err != nil {
 		d.mu.Unlock()
-		return 400, fmt.Errorf("%s", "Harness 尚未构建：请在源码目录运行 pnpm install && pnpm run build")
+		return 400, fmt.Errorf("%s", "Harness 尚未构建：请运行 npm run services:dpsk 后重试")
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:3080")
 	if err != nil {

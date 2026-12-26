@@ -8,6 +8,7 @@ import { PixelAvatar } from './AgentConversation'
 
 export function AgentDetailContent({
   agent,
+  ownerName,
   computer,
   reminders,
   traces,
@@ -21,6 +22,7 @@ export function AgentDetailContent({
   onDelete
 }: {
   agent: Agent
+  ownerName: string
   computer?: ComputerInfo
   reminders: AgentReminder[]
   traces: AgentTrace[]
@@ -159,7 +161,7 @@ export function AgentDetailContent({
           <span className="members-agent-state">{agent.archived?'已归档':!agent.enabled?'已停止':agent.status==='working'?'工作中':agent.status==='error'?'异常':'在线'}</span>
         </div>
         <section><h3>描述 {!agent.archived&&<button aria-label="编辑描述" onClick={()=>{setEditingField('description');setFieldDraft(agent.specialty)}}><Pencil size={14}/></button>}</h3><p>{agent.specialty || '没有描述'}</p></section>
-        <section><h3>信息</h3><dl><dt>角色</dt><dd><select aria-label="编辑角色" disabled={agent.archived} value={agent.role||'Member'} onChange={e=>void onSave({role:e.target.value})}><option value="Member">成员</option><option value="Admin">管理员</option></select></dd><dt>计算机</dt><dd>{agent.runtime==='external'?'外部 Agent':computer?.name||agent.computer||'本机'}</dd><dt>Computer 状态</dt><dd>{agent.runtime==='external'?(agent.lastActive?'已连接':'等待连接'):computer?.status||'未知'}</dd><dt>Computer 版本</dt><dd>{computer?.version||'—'}</dd><dt>创建时间</dt><dd>{agent.created?new Date(agent.created).toLocaleDateString('zh-CN'):'—'}</dd><dt>创建者</dt><dd>TestOwner</dd></dl></section>
+        <section><h3>信息</h3><dl><dt>角色</dt><dd><select aria-label="编辑角色" disabled={agent.archived} value={agent.role||'Member'} onChange={e=>void onSave({role:e.target.value})}><option value="Member">成员</option><option value="Admin">管理员</option></select></dd><dt>计算机</dt><dd>{agent.runtime==='external'?'外部 Agent':computer?.name||agent.computer||'本机'}</dd><dt>Computer 状态</dt><dd>{agent.runtime==='external'?(agent.lastActive?'已连接':'等待连接'):computer?.status||'未知'}</dd><dt>Computer 版本</dt><dd>{computer?.version||'—'}</dd><dt>创建时间</dt><dd>{agent.created?new Date(agent.created).toLocaleDateString('zh-CN'):'—'}</dd><dt>创建者</dt><dd>{agent.creator && agent.creator !== 'user' ? agent.creator : ownerName}</dd></dl></section>
         {agent.runtime!=='external'&&<section><h3>运行时配置 {!agent.archived&&<button aria-label="编辑运行时配置" onClick={()=>setRuntimeModal(true)}><Pencil size={14}/></button>}</h3><dl><dt>运行时</dt><dd>{runtimeName(agent.runtime)}</dd><dt>模型</dt><dd>{agent.model||'默认'}</dd><dt>推理强度</dt><dd>{agent.reasoning||'默认'}</dd><dt>模式</dt><dd>{agent.fastMode?'快速':'默认'}</dd></dl></section>}
         {agent.runtime!=='external'&&<MemberSkills agentId={agent.id}/>}
         <section>
@@ -430,6 +432,7 @@ export function AgentDetailContent({
 
 export function AgentProfileModal({
   agent,
+  ownerName,
   computer,
   reminders,
   traces,
@@ -444,6 +447,7 @@ export function AgentProfileModal({
   onDelete
 }: {
   agent: Agent
+  ownerName: string
   computer?: ComputerInfo
   reminders: AgentReminder[]
   traces: AgentTrace[]
@@ -477,7 +481,7 @@ export function AgentProfileModal({
             <X size={15} />
           </button>
         </div>
-        <AgentDetailContent
+        <AgentDetailContent ownerName={ownerName}
           agent={agent}
           computer={computer}
           reminders={reminders}

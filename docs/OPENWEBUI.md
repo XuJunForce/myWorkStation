@@ -4,7 +4,7 @@
 
 ## 使用
 
-1. 首次执行 `bash scripts/setup-openwebui.sh`，安装后端并编译原版前端。需要 uv、Python 3.12、Node.js 与 npm。
+1. 首次执行 `npm run services:knowledge`，安装后端并编译原版前端。需要 uv、Python 3.12、Node.js 与 npm。
 2. 启动工作站：`npm start`。Open WebUI 在后台自动启动，监听 `127.0.0.1:47831`。
 3. 打开「知识问答」，工作站通过短期一次性票据建立本地浏览器会话，无需填写自动生成的管理员密码。
 4. 在原版模型选择器中选择本机对话模型即可提问。默认使用已安装的 `qwen3.5:4b-q4_K_M`；Embedding 独立使用 `qwen3-embedding:8b`。
@@ -35,7 +35,7 @@ CLI 使用与普通 API/Ollama 相同的本地检索接口，但将检索片段�
 
 回答引用的工作站文章由适配层统一置于正文后面渲染为独立的“知识库”来源卡片，展示文档图标、知识库标签与文章标题，点击在新标签页打开原文，不再在每句话正文末尾插入破坏排版的行内标签。同一回答中重复引用的同篇文章去重合并展示，历史 Markdown 与链接保持原样。标题由外层工作站按文章 ID 提供，消息双方校验窗口与来源；不存在或已删除的文章明确显示不可用。引用样式集中在 `web/src/surfaces.css` 的 `KNOWLEDGE CITATIONS` 区块，并单独提供给内嵌界面，不覆盖上游其他控件。
 
-Claude CLI 已复用本机 Claude Desktop 的第三方 DeepSeek 配置：`claude-opus-4-6` 对应桌面端的 DeepSeek V4 Pro，`claude-sonnet-4-6` 对应 DeepSeek Flash。CLI 配置位于 `~/.claude/settings.json`，原有设置合并保留，文件与备份权限为 0600。桌面端配置保持原样。
+Claude CLI 可以使用本机已有的模型配置。工作站不会随仓库分发账号或模型凭据。
 
 桌面端密钥有用途绑定的加密封装，不能直接复制加密串当作 API Key。需要重新导入时执行：
 
@@ -69,8 +69,8 @@ Claude CLI 已复用本机 Claude Desktop 的第三方 DeepSeek 配置：`claude
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `MWS_OPEN_TERMINAL_REPO` | 工作站同级的 `open-terminal` | 官方 Open Terminal 源码与独立 Python 环境 |
-| `MWS_OPENWEBUI_REPO` | 工作站同级的 `open-webui` | 本地源码与 `.venv` 位置 |
+| `MWS_OPEN_TERMINAL_REPO` | `.tools/services/open-terminal` | 官方 Open Terminal 源码与独立 Python 环境 |
+| `MWS_OPENWEBUI_REPO` | `.tools/services/open-webui` | 本地源码与 `.venv` 位置 |
 | `MWS_OPENWEBUI_URL` | `http://127.0.0.1:47831` | 已存在的本机 Open WebUI 服务地址 |
 | `MWS_OPENWEBUI_API_KEY` | 空 | 使用自行管理的服务时的 API Key，只在后端使用 |
 | `MWS_OLLAMA_URL` | `http://127.0.0.1:11434` | 本机 Ollama 地址 |

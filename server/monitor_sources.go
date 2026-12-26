@@ -213,7 +213,7 @@ func (ms *MonitorStore) migrateSources() {
 func (ms *MonitorStore) publicBoard() MonitorBoard {
 	out := ms.board
 	out.Settings.DeepSeekAPIKey = ""
-	out.Widgets = append([]MonitorWidget(nil), ms.board.Widgets...)
+	out.Widgets = append([]MonitorWidget{}, ms.board.Widgets...)
 	for i := range out.Widgets {
 		w := &out.Widgets[i]
 		if w.Source == nil {
@@ -493,7 +493,10 @@ func (ms *MonitorStore) collectCycle(force bool) {
 			}
 		}
 	}
-	_ = ms.persist()
+	if err := ms.persist(); err != nil {
+		log.Printf("保存监控采样失败: %v", err)
+		return
+	}
 	if err := ms.history.Append(samples); err != nil {
 		log.Printf("写入监控历史失败: %v", err)
 	}

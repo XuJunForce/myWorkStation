@@ -68,4 +68,11 @@ Space Grotesk / Space Mono 字体来自该页面的已加载字体资源，使�
 
 ## Open Terminal（独立本地 CLI 服务）
 
-知识问答通过官方 Open Terminal 提供本机 Codex、Claude Code 等 CLI 的原生会话。本次验证版本为 0.17.17；源码独立位于工作站同级 `open-terminal`，使用独立 Python 环境，未复制其代码到工作站前端构建产物。项目地址：https://github.com/open-webui/open-terminal ，MIT 许可见该仓库 LICENSE。第三方 CLI、账户与模型服务遵循各自许可和使用条款。
+知识问答通过官方 Open Terminal 提供本机 Codex、Claude Code 等 CLI 的原生会话。本次验证版本为 0.17.17；源码独立位于`.tools/services/open-terminal`，使用独立 Python 环境，未复制其代码到工作站前端构建产物。项目地址：https://github.com/open-webui/open-terminal ，MIT 许可见该仓库 LICENSE。第三方 CLI、账户与模型服务遵循各自许可和使用条款。
+
+
+## 本机数据库及可选服务
+
+工作站使用 MySQL 8.4 独立进程和 Go 驱动 [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql)（MPL-2.0）。驱动依赖 [filippo.io/edwards25519](https://github.com/FiloSottile/edwards25519)（BSD-3-Clause）。具体版本由 `go.mod` 和 `go.sum` 锁定。
+
+[scripts/services.sh](scripts/services.sh) 从上游下载指定提交的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、Open WebUI 和 Open Terminal，分别在本机构建。上游代码与二进制包均不纳入本仓库，各项目适用其各自许可。

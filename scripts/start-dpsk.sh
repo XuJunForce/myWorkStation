@@ -3,15 +3,18 @@ set -euo pipefail
 MWS_SCRIPT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$1"
 # Prefer a Node version supported by the source checkout, even from GUI launches.
-if ! node -e 'process.exit(Number(process.versions.node.split(".")[0])>=24?0:1)' 2>/dev/null; then
+node_supported() {
+  "$1" -e 'const [major,minor]=process.versions.node.split(".").map(Number);process.exit(major>24 || major===24 && minor>=9 ? 0 : 1)' 2>/dev/null
+}
+if ! node_supported node; then
   for candidate in "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin; do
-    if [ -x "$candidate/node" ] && "$candidate/node" -e 'process.exit(Number(process.versions.node.split(".")[0])>=24?0:1)'; then
+    if node_supported "$candidate/node"; then
       export PATH="$candidate:$PATH"
       break
     fi
   done
 fi
-node -e 'if(Number(process.versions.node.split(".")[0])<24) throw new Error("DeepSeek Harness requires Node 24.9+")'
+node_supported node || { echo "DeepSeek Harness requires Node 24.9+" >&2; exit 1; }
 if [ "${2:-}" = "--build" ]; then
   pnpm install --frozen-lockfile
   exec pnpm run build

@@ -21,7 +21,7 @@ func (h *AgentHub) loadArchive(name string) error {
 	if !agentArchiveName.MatchString(name) {
 		return fmt.Errorf("无效的归档文件名 %q", name)
 	}
-	data, err := os.ReadFile(filepath.Join(h.root, name))
+	data, err := h.db.read(h.root, name)
 	if err != nil {
 		return err
 	}

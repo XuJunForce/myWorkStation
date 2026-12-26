@@ -67,7 +67,7 @@ func TestMonitorHistoryStoreQueryAndCompact(t *testing.T) {
 
 func TestMonitorHistoryAPIAndViews(t *testing.T) {
 	a, _ := newTestApp(t)
-	a.monitor.board.Widgets = a.monitor.board.Widgets[:1]
+	a.monitor.board.Widgets = fixtureMonitorBoard().Widgets[:1]
 	w := a.monitor.board.Widgets[0]
 	w.Source = &MonitorSource{Type: "manual", Format: "number", IntervalSeconds: 10, TimeoutSeconds: 5}
 	w.ManualValue = fptr(42)

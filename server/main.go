@@ -135,7 +135,7 @@ func openDocumentStore(root string) (*App, error) {
 	}
 	return a, nil
 }
-func openStore(root string) (*App, error) {
+func openWorkspace(root string, db *workspaceDB) (*App, error) {
 	a, e := openDocumentStore(root)
 	if e != nil {
 		return nil, e
@@ -145,12 +145,12 @@ func openStore(root string) (*App, error) {
 	if e != nil {
 		return nil, e
 	}
-	mon, e := openMonitorStore(root)
+	mon, e := loadMonitorStore(root, db)
 	if e != nil {
 		return nil, e
 	}
 	a.monitor = mon
-	hub, e := openAgentHub(root)
+	hub, e := loadAgentHub(root, db)
 	if e != nil {
 		return nil, e
 	}
@@ -1077,6 +1077,7 @@ func main() {
 	data := flag.String("data", "data", "独立文档库")
 	dist := flag.String("dist", "dist", "网页构建目录")
 	agentRuntime := flag.String("agents", "real", "Agent 运行时：real 调用 DeepSeek 与本机 CLI，mock 为离线模拟")
+	migrateOnly := flag.Bool("migrate-only", false, "迁移并检查 MySQL 数据后退出")
 	isolatedTest := flag.Bool("isolated-test", false, "隔离测试：停用外部服务和本机监控探针")
 	agentWorkdir := flag.String("agent-workdir", "", "CLI Agent 的工作目录，默认为当前目录")
 	flag.Parse()
@@ -1123,9 +1124,29 @@ func main() {
 	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
 		log.Fatal("文档库已由另一个服务使用")
 	}
-	a, e := openStore(root)
+	var db *workspaceDB
+	var stop func()
+	if *isolatedTest {
+		if _, err := os.Stat(filepath.Join(root, "mysql")); !os.IsNotExist(err) {
+			log.Fatal("隔离测试必须使用独立的测试目录")
+		}
+	} else {
+		db, stop, e = startWorkspaceDB(root)
+		if e != nil {
+			log.Fatal(e)
+		}
+		defer stop()
+	}
+	a, e := openWorkspace(root, db)
 	if e != nil {
+		if stop != nil {
+			stop()
+		}
 		log.Fatal(e)
+	}
+	if *migrateOnly {
+		log.Printf("数据检查完成，Agent %d，消息 %d，监控项 %d", len(a.agents.ws.Agents), len(a.agents.ws.Messages)+len(a.agents.archive), len(a.monitor.board.Widgets))
+		return
 	}
 	if *agentRuntime == "mock" {
 		a.agents.Runner = MockAgentRunner

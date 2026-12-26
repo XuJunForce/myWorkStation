@@ -17,7 +17,10 @@ func managedServiceCommand(program string, args ...string) *exec.Cmd {
 		// Let Start report the executable lookup failure through the usual UI path.
 		executable = ""
 	}
-	return exec.Command(executable, append([]string{"--mws-managed-service", program}, args...)...)
+	watchdog := exec.Command(executable, append([]string{"--mws-managed-service", program}, args...)...)
+	// Remain alive to reap the service when the launching terminal hangs up.
+	watchdog.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return watchdog
 }
 
 func runManagedService(args []string) int {
@@ -29,7 +32,7 @@ func runManagedService(args []string) int {
 		return 1
 	}
 	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

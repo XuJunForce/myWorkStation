@@ -300,7 +300,7 @@ export function Composer({
   requireApproval = false,
   onToggleRequireApproval,
   extraRight,
-  currentUser = { name: 'TestOwner', handle: 'TestOwner', color: '#0198a7' }
+  currentUser
 }: {
   agents: Agent[]
   channelMembers?: string[]
@@ -315,7 +315,7 @@ export function Composer({
   requireApproval?: boolean
   onToggleRequireApproval?: (v: boolean) => void
   extraRight?: React.ReactNode
-  currentUser?: { name: string; handle: string; color: string }
+  currentUser: { name: string; handle: string; color: string }
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)

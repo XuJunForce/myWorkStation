@@ -869,7 +869,7 @@ function App(){
   workspaceMode={workspaceMode}
   onSelectMode={mode=>setWorkspaceMode(mode)}
   onBrandClick={()=>void navigate('home')}
-  monitorHasIssue={Boolean(monitorBoard?.widgets.some(w=>w.status!=='normal'))}
+  monitorHasIssue={Boolean(monitorBoard?.widgets.some(w=>['warning','critical','error'].includes(w.status)))}
   agentHasNotice={false}
   dark={dark}
   onToggleTheme={()=>changePreferences({appearance:dark?'light':'dark'})}

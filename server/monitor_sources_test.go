@@ -125,7 +125,7 @@ func TestMonitorHTTPConfigurationAndSecrets(t *testing.T) {
 
 func TestMonitorSourceMigrationAndManual(t *testing.T) {
 	root := t.TempDir()
-	board := defaultMonitorBoard()
+	board := fixtureMonitorBoard()
 	board.Widgets[0].Value = 99
 	board.Widgets[0].History = []float64{99}
 	board.Widgets[0].ManualValue = fptr(99)

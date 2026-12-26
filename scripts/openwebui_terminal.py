@@ -33,7 +33,7 @@ class LocalTerminal:
         self.state_file = Path(state_file)
         self.root = self.state_file.parent / 'open-terminal'
         self.workspace = self.root / 'workspace'
-        default_repo = Path(__file__).resolve().parents[2] / 'open-terminal'
+        default_repo = Path(__file__).resolve().parents[1] / '.tools' / 'services' / 'open-terminal'
         repo = Path(os.environ.get('MWS_OPEN_TERMINAL_REPO', str(default_repo)))
         self.executable = repo / '.venv/bin/open-terminal'
         self.process = None

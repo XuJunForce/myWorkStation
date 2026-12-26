@@ -3,7 +3,6 @@ import { Bot, Check, ChevronDown, Copy, Dices, Maximize2, MessageSquare, MoreHor
 import type { Agent, AgentMutationResult, AgentWorkspace, ComputerInfo } from './agentWorkspaceApi'
 import { normalizedModel } from './runtimeModels'
 import { RuntimeConfigurationFields, emptyRuntimeConfiguration, runtimeConfigurationBody, type RuntimeConfiguration } from './RuntimeConfigurationFields'
-import {memberAvatars} from './memberAvatars'
 import avatarChoices from './memberAvatarChoices.json'
 
 export type HumanMember = { avatarStyle?: string; avatarUrl?: string; id: string; name: string; handle: string; email?: string; description: string; role: string; color: string; created: string }
@@ -15,9 +14,9 @@ export const runtimeName = (runtime: string) => ({ claude: 'Claude Code', codex:
 
 export function MemberAvatar({ name, color, agent, external, avatarStyle, avatarUrl }: { name: string; color: string; agent?: boolean; external?: boolean; avatarStyle?: string; avatarUrl?: string }) {
 
- const map=avatarChoices.flatMap(g=>g.items).find(a=>a.name===avatarStyle) || memberAvatars[name] || {colors:[color,'#141111'],rows:['10000001','11000011','10100101','10000001','10100101','01000010','00100100','00011000']}
+ const map=avatarChoices.flatMap(g=>g.items).find(a=>a.name===avatarStyle) || {colors:[color,'#141111'],rows:['10000001','11000011','10100101','10000001','10100101','01000010','00100100','00011000']}
  return <span className={'members-avatar '+(agent?'pixel':'')} style={{background:agent || avatarStyle?map.colors[0]:color}}>
-  {avatarUrl?<img src={avatarUrl} alt="" draggable={false}/>:agent || avatarStyle?<svg viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">{map.rows.flatMap((row,y)=>Array.from(row).map((v,x)=><rect key={y*8+x} x={x} y={y} width="1" height="1" fill={map.colors[Number(v)]}/>))}</svg>:name==='TestOwner'?'J':name.slice(0,1).toUpperCase()}
+  {avatarUrl?<img src={avatarUrl} alt="" draggable={false}/>:agent || avatarStyle?<svg viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">{map.rows.flatMap((row,y)=>Array.from(row).map((v,x)=><rect key={y*8+x} x={x} y={y} width="1" height="1" fill={map.colors[Number(v)]}/>))}</svg>:name.slice(0,1).toUpperCase()}
   {agent&&<i className={external?'external':''}/>}
  </span>
 }

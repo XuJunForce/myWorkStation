@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 : "${MWS_TEST_ARTIFACTS:?请使用 npm run test:e2e 或 npm test 构建并运行隔离测试}"
 TEST_PORT=${MWS_TEST_PORT:-47822}
 TEST_DATA="$(mktemp -d "${TMPDIR:-/tmp}/myworkstation-e2e.XXXXXX")"
+cp tests/fixtures/{agents,monitor}.json "$TEST_DATA/"
 SERVER_PID=''
 cleanup() {
   if [ -n "$SERVER_PID" ]; then

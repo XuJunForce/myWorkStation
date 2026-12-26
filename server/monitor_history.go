@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -16,16 +17,8 @@ import (
 	"time"
 )
 
-// Monitor history keeps timestamped samples for one year without external
-// dependencies. Data is split into local-day JSONL files per resolution:
-//
-//	monitor-history/raw/2026-11-21.jsonl  every collected sample, kept 14 days
-//	monitor-history/5m/2026-11-21.jsonl   5-minute aggregates, kept 120 days
-//	monitor-history/1h/2026-11-21.jsonl   hourly aggregates, kept 400 days
-//
-// Completed days are compacted from raw into 5m and 1h files. Queries for the
-// current day aggregate the raw file on the fly.
-
+// MySQL stores append-only batches of samples per local day and resolution.
+// Legacy JSONL files are read once at migration. Isolated tests use files.
 const (
 	historyRawDays    = 14
 	history5mDays     = 120
@@ -59,6 +52,7 @@ type MonitorView struct {
 }
 
 type MonitorHistory struct {
+	db        *workspaceDB
 	mu        sync.Mutex
 	root      string
 	cache     map[string][]HistoryPoint
@@ -67,7 +61,15 @@ type MonitorHistory struct {
 }
 
 func openMonitorHistory(root string) (*MonitorHistory, bool, error) {
+	return loadMonitorHistory(root, nil)
+}
+func loadMonitorHistory(root string, db *workspaceDB) (*MonitorHistory, bool, error) {
 	dir := filepath.Join(root, "monitor-history")
+	if db != nil {
+		var exists bool
+		err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM monitor_history)").Scan(&exists)
+		return &MonitorHistory{db: db, root: dir, cache: map[string][]HistoryPoint{}}, !exists, err
+	}
 	_, statErr := os.Stat(dir)
 	fresh := os.IsNotExist(statErr)
 	for _, sub := range []string{"raw", "5m", "1h"} {
@@ -118,6 +120,13 @@ func (h *MonitorHistory) Append(points []HistoryPoint) error {
 		buf.WriteByte('\n')
 	}
 	for day, buf := range byDay {
+		if h.db != nil {
+			if _, err := h.db.Exec(insertSamplesSQL, "raw", day, buf.Bytes()); err != nil {
+				return err
+			}
+			h.forget(h.path("raw", day))
+			continue
+		}
 		f, err := os.OpenFile(h.path("raw", day), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 		if err != nil {
 			return err
@@ -144,6 +153,9 @@ func readHistoryFile(path string) ([]HistoryPoint, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return decodeSamples(f)
+}
+func decodeSamples(f io.Reader) ([]HistoryPoint, error) {
 	var out []HistoryPoint
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
@@ -201,7 +213,13 @@ func (h *MonitorHistory) load(res, day string, immutable bool) ([]HistoryPoint, 
 	if pts, ok := h.cache[path]; ok {
 		return pts, true
 	}
-	pts, err := readHistoryFile(path)
+	var pts []HistoryPoint
+	var err error
+	if h.db != nil {
+		pts, err = h.db.readSamples(res, day)
+	} else {
+		pts, err = readHistoryFile(path)
+	}
 	if err != nil {
 		return nil, false
 	}
@@ -310,6 +328,9 @@ func (h *MonitorHistory) Compact(now time.Time) error {
 	defer h.mu.Unlock()
 	h.compacted = now
 	today := historyDay(now)
+	if h.db != nil {
+		return h.compactSQL(now, today)
+	}
 	entries, err := os.ReadDir(filepath.Join(h.root, "raw"))
 	if err != nil {
 		return err
@@ -431,7 +452,7 @@ func (h *MonitorHistory) Query(ids []string, from, to time.Time, bucket string, 
 }
 
 // backfill seeds history from the legacy 120-point arrays on first run.
-func (h *MonitorHistory) backfill(widgets []MonitorWidget, refresh int) {
+func (h *MonitorHistory) backfill(widgets []MonitorWidget, refresh int) error {
 	var pts []HistoryPoint
 	for _, w := range widgets {
 		updated, err := time.Parse(time.RFC3339Nano, w.Updated)
@@ -448,7 +469,7 @@ func (h *MonitorHistory) backfill(widgets []MonitorWidget, refresh int) {
 			pts = append(pts, HistoryPoint{T: t.UnixMilli(), ID: w.ID, V: v, S: sampleStatus(w, v)})
 		}
 	}
-	_ = h.Append(pts)
+	return h.Append(pts)
 }
 
 func parseHistoryTime(s string, fallback time.Time) time.Time {
@@ -491,7 +512,10 @@ func (a *App) monitorHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "监控历史不可用")
 		return
 	}
-	if time.Since(a.monitor.history.compacted) > 10*time.Minute {
+	a.monitor.history.mu.Lock()
+	due := time.Since(a.monitor.history.compacted) > 10*time.Minute
+	a.monitor.history.mu.Unlock()
+	if due {
 		_ = a.monitor.history.Compact(now)
 	}
 	series := a.monitor.history.Query(ids, from, to, bucket, now)
@@ -503,15 +527,17 @@ func (a *App) monitorHistory(w http.ResponseWriter, r *http.Request) {
 
 // ---- Saved filter views ----
 
-func (ms *MonitorStore) viewsPath() string { return filepath.Join(ms.root, "monitor-views.json") }
-
-func (ms *MonitorStore) loadViews() []MonitorView {
-	b, err := os.ReadFile(ms.viewsPath())
+func (ms *MonitorStore) loadViews() ([]MonitorView, error) {
+	b, err := ms.db.read(ms.root, "monitor-views.json")
 	views := []MonitorView{}
-	if err == nil {
-		_ = json.Unmarshal(b, &views)
+	if os.IsNotExist(err) {
+		return views, nil
 	}
-	return views
+	if err != nil {
+		return nil, err
+	}
+	err = json.Unmarshal(b, &views)
+	return views, err
 }
 
 func (ms *MonitorStore) saveViews(views []MonitorView) error {
@@ -519,17 +545,18 @@ func (ms *MonitorStore) saveViews(views []MonitorView) error {
 	if err != nil {
 		return err
 	}
-	tmp := ms.viewsPath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, ms.viewsPath())
+	return ms.db.save(ms.root, "monitor-views.json", b)
 }
 
 func (a *App) monitorListViews(w http.ResponseWriter, r *http.Request) {
 	a.monitor.mu.Lock()
 	defer a.monitor.mu.Unlock()
-	reply(w, 200, a.monitor.loadViews())
+	views, err := a.monitor.loadViews()
+	if err != nil {
+		fail(w, 500, "读取监控视图失败")
+		return
+	}
+	reply(w, 200, views)
 }
 
 func (a *App) monitorCreateView(w http.ResponseWriter, r *http.Request) {
@@ -551,7 +578,11 @@ func (a *App) monitorCreateView(w http.ResponseWriter, r *http.Request) {
 	}
 	a.monitor.mu.Lock()
 	defer a.monitor.mu.Unlock()
-	views := a.monitor.loadViews()
+	views, err := a.monitor.loadViews()
+	if err != nil {
+		fail(w, 500, "读取监控视图失败")
+		return
+	}
 	if len(views) >= 100 {
 		fail(w, 400, "最多保存 100 个视图")
 		return
@@ -568,7 +599,11 @@ func (a *App) monitorDeleteView(w http.ResponseWriter, r *http.Request) {
 	vid := r.PathValue("id")
 	a.monitor.mu.Lock()
 	defer a.monitor.mu.Unlock()
-	views := a.monitor.loadViews()
+	views, err := a.monitor.loadViews()
+	if err != nil {
+		fail(w, 500, "读取监控视图失败")
+		return
+	}
 	next := views[:0]
 	for _, v := range views {
 		if v.ID != vid {

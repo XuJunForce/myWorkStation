@@ -84,7 +84,7 @@ type knowledgeSource struct {
 
 func newKnowledge(root string) (*Knowledge, error) {
 	cwd, _ := os.Getwd()
-	k := &Knowledge{root: root, baseURL: strings.TrimRight(firstNonEmpty(os.Getenv("MWS_OPENWEBUI_URL"), "http://127.0.0.1:47831"), "/"), ollamaURL: strings.TrimRight(firstNonEmpty(os.Getenv("MWS_OLLAMA_URL"), "http://127.0.0.1:11434"), "/"), repo: firstNonEmpty(os.Getenv("MWS_OPENWEBUI_REPO"), filepath.Join(filepath.Dir(cwd), "open-webui")), embedding: firstNonEmpty(os.Getenv("MWS_RAG_EMBEDDING_MODEL"), "qwen3-embedding:8b"), apiKey: os.Getenv("MWS_OPENWEBUI_API_KEY"), client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
+	k := &Knowledge{root: root, baseURL: strings.TrimRight(firstNonEmpty(os.Getenv("MWS_OPENWEBUI_URL"), "http://127.0.0.1:47831"), "/"), ollamaURL: strings.TrimRight(firstNonEmpty(os.Getenv("MWS_OLLAMA_URL"), "http://127.0.0.1:11434"), "/"), repo: firstNonEmpty(os.Getenv("MWS_OPENWEBUI_REPO"), filepath.Join(cwd, ".tools", "services", "open-webui")), embedding: firstNonEmpty(os.Getenv("MWS_RAG_EMBEDDING_MODEL"), "qwen3-embedding:8b"), apiKey: os.Getenv("MWS_OPENWEBUI_API_KEY"), client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}}
 	for _, raw := range []string{k.baseURL, k.ollamaURL} {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" && u.Hostname() != "::1") {
@@ -281,7 +281,10 @@ func (k *Knowledge) startProcess(ctx context.Context) (string, int, error) {
 	}
 	python := filepath.Join(k.repo, ".venv", "bin", "python")
 	if _, err := os.Stat(python); err != nil {
-		return "", 400, errors.New("Open WebUI 环境未安装，请运行 bash scripts/setup-openwebui.sh")
+		return "", 400, errors.New("Open WebUI 环境未安装，请运行 npm run services:knowledge 后重试")
+	}
+	if _, err := os.Stat(filepath.Join(k.repo, "build", "index.html")); err != nil {
+		return "", 400, errors.New("Open WebUI 尚未构建，请运行 npm run services:knowledge 后重试")
 	}
 	if k.disk.Password == "" {
 		k.disk.Password = id() + id()
@@ -305,7 +308,7 @@ func (k *Knowledge) startProcess(ctx context.Context) (string, int, error) {
 	cmd := managedServiceCommand(python, "-m", "uvicorn", "openwebui_app:app", "--host", "127.0.0.1", "--port", "47831", "--no-access-log")
 	cmd.Dir = filepath.Join(k.repo, "backend")
 	// Explicit values override inherited configuration and avoid cloud model downloads.
-	settings := map[string]string{"PYTHONPATH": bridgeDir + string(os.PathListSeparator) + filepath.Join(k.repo, "backend"), "MWS_OPENWEBUI_BRIDGE_SECRET": k.bridgeSecret(), "MWS_OPENWEBUI_STATE": filepath.Join(k.root, "openwebui-connection.json"), "MWS_OPEN_TERMINAL_REPO": firstNonEmpty(os.Getenv("MWS_OPEN_TERMINAL_REPO"), filepath.Join(filepath.Dir(k.repo), "open-terminal")), "MWS_WORKSTATION_URL": firstNonEmpty(os.Getenv("MWS_WORKSTATION_URL"), firstNonEmpty(k.workstationURL, "http://127.0.0.1:47821")), "DEFAULT_MODELS": "qwen3.5:4b-q4_K_M", "DEFAULT_LOCALE": "zh-CN", "CORS_ALLOW_ORIGIN": k.baseURL, "FRONTEND_BUILD_DIR": filepath.Join(k.repo, "build"), "DATA_DIR": filepath.Join(k.root, "openwebui"), "WEBUI_SECRET_KEY": k.disk.Secret, "WEBUI_ADMIN_EMAIL": "workstation@localhost.local", "WEBUI_ADMIN_PASSWORD": k.disk.Password, "WEBUI_ADMIN_NAME": "myWorkStation", "ENABLE_SIGNUP": "False", "WEBUI_AUTH": "True", "ENABLE_PERSISTENT_CONFIG": "True", "OLLAMA_BASE_URL": k.ollamaURL, "RAG_OLLAMA_BASE_URL": k.ollamaURL, "RAG_EMBEDDING_ENGINE": "ollama", "RAG_EMBEDDING_MODEL": k.embedding, "RAG_EMBEDDING_QUERY_PREFIX": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", "RAG_EMBEDDING_BATCH_SIZE": "1", "RAG_EMBEDDING_CONCURRENT_REQUESTS": "1", "VECTOR_DB": "chroma", "OFFLINE_MODE": "True", "HF_HUB_OFFLINE": "1", "DO_NOT_TRACK": "true", "ANONYMIZED_TELEMETRY": "False", "SCARF_NO_ANALYTICS": "true", "CHUNK_SIZE": knowledgeChunkSize, "CHUNK_OVERLAP": knowledgeChunkOverlap, "RAG_RERANKING_MODEL": "", "ENABLE_RAG_HYBRID_SEARCH": "False"}
+	settings := map[string]string{"PYTHONPATH": bridgeDir + string(os.PathListSeparator) + filepath.Join(k.repo, "backend"), "MWS_OPENWEBUI_BRIDGE_SECRET": k.bridgeSecret(), "MWS_OPENWEBUI_STATE": filepath.Join(k.root, "openwebui-connection.json"), "MWS_OPEN_TERMINAL_REPO": firstNonEmpty(os.Getenv("MWS_OPEN_TERMINAL_REPO"), filepath.Join(cwd, ".tools", "services", "open-terminal")), "MWS_WORKSTATION_URL": firstNonEmpty(os.Getenv("MWS_WORKSTATION_URL"), firstNonEmpty(k.workstationURL, "http://127.0.0.1:47821")), "DEFAULT_MODELS": "qwen3.5:4b-q4_K_M", "DEFAULT_LOCALE": "zh-CN", "CORS_ALLOW_ORIGIN": k.baseURL, "FRONTEND_BUILD_DIR": filepath.Join(k.repo, "build"), "DATA_DIR": filepath.Join(k.root, "openwebui"), "WEBUI_SECRET_KEY": k.disk.Secret, "WEBUI_ADMIN_EMAIL": "workstation@localhost.local", "WEBUI_ADMIN_PASSWORD": k.disk.Password, "WEBUI_ADMIN_NAME": "myWorkStation", "ENABLE_SIGNUP": "False", "WEBUI_AUTH": "True", "ENABLE_PERSISTENT_CONFIG": "True", "OLLAMA_BASE_URL": k.ollamaURL, "RAG_OLLAMA_BASE_URL": k.ollamaURL, "RAG_EMBEDDING_ENGINE": "ollama", "RAG_EMBEDDING_MODEL": k.embedding, "RAG_EMBEDDING_QUERY_PREFIX": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ", "RAG_EMBEDDING_BATCH_SIZE": "1", "RAG_EMBEDDING_CONCURRENT_REQUESTS": "1", "VECTOR_DB": "chroma", "OFFLINE_MODE": "True", "HF_HUB_OFFLINE": "1", "DO_NOT_TRACK": "true", "ANONYMIZED_TELEMETRY": "False", "SCARF_NO_ANALYTICS": "true", "CHUNK_SIZE": knowledgeChunkSize, "CHUNK_OVERLAP": knowledgeChunkOverlap, "RAG_RERANKING_MODEL": "", "ENABLE_RAG_HYBRID_SEARCH": "False"}
 	for _, env := range os.Environ() {
 		key, _, _ := strings.Cut(env, "=")
 		if _, ok := settings[key]; !ok {
@@ -1216,6 +1219,13 @@ func (k *Knowledge) bridgeSecret() string {
 func (a *App) knowledgeSession(w http.ResponseWriter, r *http.Request) {
 	k := a.knowledge
 	if !k.healthy(r.Context()) {
+		k.mu.Lock()
+		problem, starting := k.processError, k.cmd != nil
+		k.mu.Unlock()
+		if !starting && problem != "" {
+			reply(w, 503, map[string]string{"error": problem, "state": "failed"})
+			return
+		}
 		fail(w, 503, "Open WebUI 正在启动，请稍候")
 		return
 	}

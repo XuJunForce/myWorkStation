@@ -259,7 +259,7 @@ export function MonitorView({
 
   // Add widget form states
   const [newName, setNewName] = useState('')
-  const [newGroup, setNewGroup] = useState('host')
+  const [newGroup, setNewGroup] = useState('')
   const [newKind, setNewKind] = useState('custom_ai_balance')
   const [newUnit, setNewUnit] = useState('¥')
   const [newValue, setNewValue] = useState('100')
@@ -598,7 +598,7 @@ export function MonitorView({
 
   const handleDeleteGroup = async (gid: string) => {
     setTabMenuState(null)
-    if (groups.length <= 1) {
+    if (groups.length <= 1 && board.widgets.length > 0) {
       setErrorMsg('至少保留一个监控分组')
       return
     }
@@ -715,7 +715,7 @@ export function MonitorView({
   const openAddWidgetModal = () => {
     setNewName('')
     setNewSource(newMonitorSource())
-    setNewGroup(activeGroup === 'all' ? groups[0]?.id || 'host' : activeGroup)
+    setNewGroup(activeGroup === 'all' ? groups[0]?.id || '' : activeGroup)
     setNewKind(activeGroup === 'ai' ? 'custom_ai_balance' : 'custom_metric')
     setNewUnit(activeGroup === 'ai' ? '¥' : '°C')
     setNewValue(activeGroup === 'ai' ? '100' : '45')
@@ -1003,6 +1003,7 @@ export function MonitorView({
       {/* Main Canvas or Table */}
       <div className="monitor-canvas-scroll">
         <div className="monitor-canvas-inner">
+          {!board.widgets.length && <p role="status">暂无监控项。点击「新增监控项」配置第一个信源。</p>}
           {displayMode === 'canvas' ? (
             <>
               <div className="monitor-widgets-grid" ref={gridRef}>
@@ -1611,6 +1612,7 @@ export function MonitorView({
                     <span className="monitor-field-label">所属 Tab 分组</span>
                     <div className="monitor-select-wrap">
                       <select value={newGroup} onChange={e => setNewGroup(e.target.value)}>
+                        {!groups.length && <option value="">默认分组（创建首项时添加）</option>}
                         {groups.map(g => (
                           <option key={g.id} value={g.id}>
                             {g.name}

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -55,7 +54,7 @@ type Agent struct {
 	Runtime    string            `json:"runtime"` // deepseek | claude | codex | doubao | hermes
 	Model      string            `json:"model,omitempty"`
 	Role       string            `json:"role,omitempty"`     // Member | Admin
-	Computer   string            `json:"computer,omitempty"` // local-macbook | external
+	Computer   string            `json:"computer,omitempty"` // local | external
 	Command    string            `json:"command"`
 	Specialty  string            `json:"specialty"`
 	Persona    string            `json:"persona"`
@@ -247,6 +246,7 @@ type AgentWorkspace struct {
 	PendingJobs         []AgentQueuedJob   `json:"pendingJobs,omitempty"`
 	Routing             AgentRouting       `json:"routing"`
 	FormerAgents        []FormerAgent      `json:"formerAgents,omitempty"`
+	ComputerCreated     string             `json:"computerCreated,omitempty"`
 	ComputerName        string             `json:"computerName,omitempty"`
 	ComputerDescription string             `json:"computerDescription,omitempty"`
 	Humans              []HumanMember      `json:"humans"`
@@ -284,6 +284,7 @@ type agentJob struct {
 type AgentRunner func(ctx context.Context, ag Agent, prompt string) (string, error)
 
 type AgentHub struct {
+	db               *workspaceDB
 	archive          []AgentMessage
 	archiveFile      string
 	archiveDirty     bool
@@ -314,21 +315,10 @@ type AgentHub struct {
 func defaultAgentMemoryMD(ag Agent) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n## Role\n%s\n\n## Persona & Working Style\n%s\n\n## Long-Term Notes\n", ag.Name, ag.Specialty, ag.Persona)
-	if len(ag.Memory) == 0 {
-		b.WriteString("- 保持输出简洁可执行，重要结论先给摘要，再列细节。\n")
-	} else {
-		for _, m := range ag.Memory {
-			fmt.Fprintf(&b, "- %s\n", m.Content)
-		}
+	for _, m := range ag.Memory {
+		fmt.Fprintf(&b, "- %s\n", m.Content)
 	}
 	return b.String()
-}
-
-func defaultAgentNotes(ag Agent) map[string]string {
-	return map[string]string{
-		"notes/standing-rules.md": fmt.Sprintf("# %s 常驻协作规范\n\n1. 在频道中被 @提及或认领任务时，始终在对应消息列（Thread）中同步进度。\n2. 遇到跨领域工作时，通过 `HANDOFF: @teammate` 交接给拥有该领域的 Agent。\n3. 涉及高风险变更或外部发布前，使用 `APPROVAL:` 提交人工确认。\n", ag.Name),
-		"scripts/healthcheck.sh":  "#!/usr/bin/env bash\n# Workspace diagnostic hook\necho \"Checking workspace health...\"\n",
-	}
 }
 
 func defaultAgentWorkspace() AgentWorkspace {
@@ -343,11 +333,12 @@ func defaultAgentWorkspace() AgentWorkspace {
 	}
 }
 
-func openAgentHub(root string) (*AgentHub, error) {
-	h := &AgentHub{root: root, viewEpoch: id(), ws: defaultAgentWorkspace(), queues: map[string]chan agentJob{}, cancels: map[string]context.CancelFunc{}}
+func openAgentHub(root string) (*AgentHub, error) { return loadAgentHub(root, nil) }
+func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
+	h := &AgentHub{db: db, root: root, viewEpoch: id(), ws: defaultAgentWorkspace(), queues: map[string]chan agentJob{}, cancels: map[string]context.CancelFunc{}}
 	h.Runner = h.runReal
 	h.Workdir, _ = os.Getwd()
-	b, err := os.ReadFile(filepath.Join(root, "agents.json"))
+	b, err := db.read(root, "agents.json")
 	if err == nil {
 		var loaded agentWorkspaceDisk
 		if e := json.Unmarshal(b, &loaded); e != nil {
@@ -365,6 +356,9 @@ func openAgentHub(root string) (*AgentHub, error) {
 	}
 	if len(h.ws.Humans) == 0 {
 		h.ws.Humans = []HumanMember{{ID: "user", Name: "我", Handle: "user", Role: "Owner", Color: "#0198a7", Created: now()}}
+	}
+	if h.ws.ComputerCreated == "" {
+		h.ws.ComputerCreated = firstNonEmpty(h.ws.Humans[0].Created, now())
 	}
 	if h.ws.Invitations == nil {
 		h.ws.Invitations = []MemberInvitation{}
@@ -398,7 +392,7 @@ func openAgentHub(root string) (*AgentHub, error) {
 			h.ws.Agents[i].Role = "Member"
 		}
 		if h.ws.Agents[i].Computer == "" {
-			h.ws.Agents[i].Computer = "local-macbook"
+			h.ws.Agents[i].Computer = "local"
 		}
 		if h.ws.Agents[i].Model == "" {
 			h.ws.Agents[i].Model = h.ws.Agents[i].Runtime
@@ -410,7 +404,7 @@ func openAgentHub(root string) (*AgentHub, error) {
 			h.ws.Agents[i].MemoryMD = defaultAgentMemoryMD(h.ws.Agents[i])
 		}
 		if len(h.ws.Agents[i].Notes) == 0 && !h.ws.Agents[i].Archived {
-			h.ws.Agents[i].Notes = defaultAgentNotes(h.ws.Agents[i])
+			h.ws.Agents[i].Notes = map[string]string{}
 		}
 	}
 	for i := range h.ws.Channels {
@@ -442,6 +436,14 @@ func openAgentHub(root string) (*AgentHub, error) {
 	}
 	if h.ws.Reminders == nil {
 		h.ws.Reminders = []AgentReminder{}
+	}
+	if h.ws.Agents == nil {
+		h.ws.Agents = []Agent{}
+	}
+	if db != nil && os.IsNotExist(err) {
+		if e := h.saveWorkspaceLocked(); e != nil {
+			return nil, e
+		}
 	}
 	return h, nil
 }
@@ -744,7 +746,7 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ag.MemoryMD = defaultAgentMemoryMD(ag)
-	ag.Notes = defaultAgentNotes(ag)
+	ag.Notes = map[string]string{}
 	h.ws.Agents = append(h.ws.Agents, ag)
 	// New agents automatically join #general (#all)
 	if ci := h.channelIdx("general"); ci >= 0 {
@@ -1035,7 +1037,7 @@ func (a *App) agentsLifecycle(w http.ResponseWriter, r *http.Request) {
 			ag.MemoryMD = defaultAgentMemoryMD(*ag)
 		}
 		if len(ag.Notes) == 0 && ag.Runtime != "external" {
-			ag.Notes = defaultAgentNotes(*ag)
+			ag.Notes = map[string]string{}
 		}
 		h.traceLocked(AgentTrace{Actor: "user", Action: "lifecycle", Output: "@" + ag.Handle, Reason: "取消归档并恢复 Agent (Unarchive Agent)"})
 	case "stop_turn":
@@ -1065,7 +1067,7 @@ func (a *App) agentsLifecycle(w http.ResponseWriter, r *http.Request) {
 		ag.Status, ag.Activity, ag.ActiveIn = "idle", "", ""
 		ag.Memory = []AgentMemory{}
 		ag.MemoryMD = defaultAgentMemoryMD(*ag)
-		ag.Notes = defaultAgentNotes(*ag)
+		ag.Notes = map[string]string{}
 		h.traceLocked(AgentTrace{Actor: "user", Action: "lifecycle", Output: "@" + ag.Handle, Reason: "完全重置并重启（已清空工作区记忆与笔记）"})
 	case "update_memory_md":
 		ag.MemoryMD = clip(in.MemoryMD, 64000)

@@ -56,7 +56,7 @@ export function MonitorSidebar({
 
   const widgets = board?.widgets || []
   const groups = board?.groups || []
-  const abnormalCount = widgets.filter(w => w.status !== 'normal').length
+  const abnormalCount = widgets.filter(w => ['warning', 'critical', 'error'].includes(w.status)).length
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -118,7 +118,7 @@ export function MonitorSidebar({
 
   const handleDeleteGroup = async (id: string) => {
     setMenuState(null)
-    if (groups.length <= 1) {
+    if (groups.length <= 1 && widgets.length > 0) {
       alert('至少保留一个监控分组')
       return
     }
@@ -294,7 +294,7 @@ export function MonitorSidebar({
           {/* 各分组行（一体化完整胶囊，三点按钮内嵌于胶囊内部右侧） */}
           {groups.map(g => {
             const groupWidgets = widgets.filter(w => w.group === g.id)
-            const hasIssue = groupWidgets.some(w => w.status !== 'normal')
+            const hasIssue = groupWidgets.some(w => ['warning', 'critical', 'error'].includes(w.status))
             const isSelected = activeGroup === g.id
             const isRenaming = renamingGroupId === g.id
             const isMenuOpen = menuState?.id === g.id
@@ -391,7 +391,7 @@ export function MonitorSidebar({
           {groups.map(g => {
             const groupWidgets = widgets.filter(w => w.group === g.id)
             const isCollapsed = collapsedGroups.has(g.id)
-            const hasIssue = groupWidgets.some(w => w.status !== 'normal')
+            const hasIssue = groupWidgets.some(w => ['warning', 'critical', 'error'].includes(w.status))
             const isDropTarget = dragOverGroupId === g.id
 
             return (
@@ -432,7 +432,7 @@ export function MonitorSidebar({
                         const statusClass =
                           (w.status === 'critical' || w.status === 'error')
                             ? 'critical'
-                            : w.status !== 'normal'
+                            : w.status === 'warning'
                             ? 'warning'
                             : 'normal'
                         const formattedVal =

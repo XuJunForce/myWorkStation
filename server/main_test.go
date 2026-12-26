@@ -375,7 +375,7 @@ func TestIndependentPinAndAtomicDuplicate(t *testing.T) {
 
 func TestMonitorBoardPersistenceAndCustomization(t *testing.T) {
 	root := t.TempDir()
-	a, err := openStore(root)
+	a, err := openFixtureStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestMonitorBoardPersistenceAndCustomization(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(board.Groups) < 2 || len(board.Widgets) < 5 {
-		t.Fatalf("unexpected default board: %+v", board)
+		t.Fatalf("unexpected fixture board: %+v", board)
 	}
 
 	// Custom rename and threshold update on external disk temperature.

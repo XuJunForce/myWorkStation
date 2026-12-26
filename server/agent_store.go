@@ -119,6 +119,47 @@ func (h *AgentHub) saveWorkspaceLocked() error {
 		ws.Inbox = ws.Inbox[len(ws.Inbox)-agentMaxInbox:]
 	}
 	archiveFile := h.archiveFile
+	if h.db != nil {
+		if archiveDirty {
+			archiveFile = ""
+			if len(archive) > 0 {
+				archiveFile = "agents-history-" + id() + ".json"
+			}
+		}
+		data, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: ws, ArchiveFile: archiveFile})
+		if err != nil {
+			return err
+		}
+		tx, err := h.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if archiveDirty {
+			if archiveFile != "" {
+				b, err := json.Marshal(archive)
+				if err != nil {
+					return err
+				}
+				if _, err = tx.Exec(saveDocumentSQL, archiveFile, b); err != nil {
+					return err
+				}
+			}
+			if h.archiveFile != "" {
+				if _, err = tx.Exec("DELETE FROM workspace_documents WHERE name=?", h.archiveFile); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err = tx.Exec(saveDocumentSQL, "agents.json", data); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		h.ws, h.archive, h.archiveFile, h.archiveDirty = ws, archive, archiveFile, false
+		return nil
+	}
 	if archiveDirty {
 		var err error
 		archiveFile, err = h.writeArchive(archive)

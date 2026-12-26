@@ -67,7 +67,7 @@ func (h *AgentHub) computerInfoLocked() ComputerInfo {
 		probes = append(probes, RuntimeProbe{ID: s.id, Name: s.name, Command: s.bin, Installed: err == nil, Path: p})
 	}
 	return ComputerInfo{
-		ID:                "local-macbook",
+		ID:                "local",
 		Name:              firstNonEmpty(h.ws.ComputerName, host),
 		Hostname:          host,
 		Description:       h.ws.ComputerDescription,
@@ -78,7 +78,7 @@ func (h *AgentHub) computerInfoLocked() ComputerInfo {
 		Workdir:           h.Workdir,
 		DiskUsedPercent:   computerDiskUsedPercent(h.Workdir),
 		MemoryUsedPercent: computerMemoryUsedPercent(),
-		Created:           now(),
+		Created:           h.ws.ComputerCreated,
 		DetectedRuntimes:  probes,
 	}
 }

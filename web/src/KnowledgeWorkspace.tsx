@@ -21,18 +21,33 @@ export function KnowledgeWorkspace({active,dark,articles=[],articlesReady=true}:
   if(!active||url)return
   let live=true
   const controller=new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  const deadline=Date.now()+120000
   const connect=async()=>{
+   let poll=true
    try{
+    if(retry && !controller.signal.aborted && first) {
+     first=false
+     const start=await fetch('/api/knowledge/start',{method:'POST',signal:controller.signal})
+     if(!start.ok){poll=false;throw new Error((await start.json()).error || 'Open WebUI 启动失败')}
+    }
     const response=await fetch('/api/knowledge/session',{method:'POST',signal:controller.signal})
     const session=await response.json()
+    if(session.state==='failed')poll=false
+    if(!response.ok && Date.now()>=deadline && poll){poll=false;throw new Error('Open WebUI 启动超时，请查看数据目录中的 openwebui.log')}
     if(!response.ok)throw new Error(session.error||'Open WebUI 正在启动')
     const target=new URL(session.url)
     const fragment=new URLSearchParams(target.hash.slice(1));fragment.set('theme',theme.current?'dark':'light');target.hash=fragment.toString()
     if(live){setUrl(target.toString());setError('')}
-   }catch(e){if(live&&!(e instanceof DOMException&&e.name==='AbortError'))setError(e instanceof Error?e.message:String(e))}
+   }catch(e){
+    if(!live || controller.signal.aborted)return
+    setError(e instanceof Error?e.message:String(e))
+    if(poll && Date.now()<deadline)timer=setTimeout(()=>void connect(),5000)
+   }
   }
-  void connect();const timer=setInterval(()=>void connect(),5000)
-  return()=>{live=false;controller.abort();clearInterval(timer)}
+  let first=true
+  void connect()
+  return()=>{live=false;controller.abort();clearTimeout(timer)}
  },[active,url,retry])
  useEffect(()=>{
   syncTheme()
