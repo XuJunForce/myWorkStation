@@ -4,7 +4,7 @@
 
 ## 启动
 
-首次安装请准备 Git、Go 1.25+、Node.js、npm、pnpm 和 uv。完整安装建议使用 Node 24.22.3+（24.x）或 26.13.1+、pnpm 11。Bots 构建使用 Node 24 和 Orca 指定的 pnpm 12.18.0，可由 pnpm 按项目自动选择版本。Go 也可放在项目的 `.tools/go`。macOS 上安装 Xcode 命令行工具，并准备 Homebrew 或 MySQL 8.4。首次安装会联网下载第三方源码和依赖、执行构建脚本，需要数 GB 磁盘空间。
+首次安装请准备 Git、Go 1.25+、Node.js、npm、pnpm 和 uv。完整安装建议使用 Node 24.22.3+（24.x）或 26.13.1+、pnpm 11。Bots 构建使用 Node 24 和 上游指定的 pnpm 12.18.0，可由 pnpm 按项目自动选择版本。Go 也可放在项目的 `.tools/go`。macOS 上安装 Xcode 命令行工具，并准备 Homebrew 或 MySQL 8.4。首次安装会联网下载第三方源码和依赖、执行构建脚本，需要数 GB 磁盘空间。
 
 ```bash
 npm run setup
@@ -53,8 +53,9 @@ npm start
 
 ### Bots
 
-工作台首页的 [Bots](http://127.0.0.1:47821/bots) 与「多 Agent」并列。`npm start` 从同一份 Orca 源码构建 Web 界面和 `orcad`，由工作站管理服务的启动、恢复与退出。点左上角的 Orca 字样可返回工作台。
+工作台首页的 [Bots](http://127.0.0.1:47821/bots) 与「多 Agent」并列。`npm start` 从同一份源码构建 agec 界面和服务，由工作站管理服务的启动、恢复与退出。点左上角的 agec 字样可返回工作台。
 
+- 命令行使用 `work-cli bot list` 或 `work-cli agec --bot list --json` 查看同一份 Bot 列表。用 `work-cli agec --help` 查询所有命令。
 - 在侧栏新建 Bot 或打开「主聊天」，在右侧主页跟进事项、巡视和记忆整理。
 - 在「连接器」点「添加连接器」搜索应用，按提示完成授权。在「文件」中直接打开并编辑 Bot 目录中的角色、记忆和技能。
 - 首次运行会导入旧版工作站的 Bot 配置和主聊天文本。有关源码版本、迁移范围、备份与验证，见 [Bots 使用指南](docs/BOTS.md)。
@@ -79,7 +80,7 @@ data/
   assets/                     文档上传
   agent-attachments/          私信、频道及任务的附件原文件
   bots/                       旧版 Bot 文件和工作目录
-  bots/orca/                  Orca 工作区、会话、配对与配置
+  bots/agec/                  agec 工作区、会话、配对与配置，已有安装沿用旧目录
   originals/                  导入的原始文件
   mysql/                      私有 MySQL 实例、访问凭据和日志
   openwebui/                  本机知识问答数据
@@ -125,7 +126,7 @@ npm run test:bots-native
 npm run dev
 ```
 
-`test:bots-native` 使用真实 Orca 前后端、临时本机配置和模拟模型进程，覆盖导入、连接器、文件、聊天和进程恢复。
+`test:bots-native` 使用真实 agec 前后端、临时本机配置和模拟模型进程，覆盖导入、连接器、文件、聊天和进程恢复。
 
 `test:e2e` 仍会重新构建，但省略 Go race 和 vet。前端热更新会将 API 请求转发到 47821，可配合 `npm start` 使用。验收覆盖保存故障与重试、5 万条消息的频道翻页和归档搜索、写作、监控和嵌入页面交互。
 

@@ -7,7 +7,7 @@ import { parseWebPairingInput } from './pairing/web-pairing'
 import { pairingRevisionOf } from './runtime/client/web-runtime-session'
 import { SETTINGS_STORAGE_KEY, readJson, writeJson } from './preload-api/web-storage'
 
-const endpoint = new URL('/api/bots/orca/socket', location.origin)
+const endpoint = new URL('/api/bots/agec/socket', location.origin)
 endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
 
 export function reportError(error: unknown): void {
@@ -17,8 +17,15 @@ export function reportError(error: unknown): void {
 
 async function pair(keyless: number | null): Promise<null> {
   const stored = readStoredWebRuntimeEnvironment()
+  // The endpoint is local to this origin. Keep the paired device, pinned host and
+  // credentials when upgrading an existing browser to the renamed gateway.
+  const previous = new URL('/api/bots/orca/socket', endpoint)
+  if (stored?.endpoints[0]?.endpoint === previous.href) {
+    stored.endpoints[0].endpoint = endpoint.href
+    saveStoredWebRuntimeEnvironment(stored)
+  }
   const reuse = stored && pairingRevisionOf(stored) !== keyless && stored.endpoints[0]?.endpoint === endpoint.href
-  const response = await fetch('/api/bots/orca/session', {
+  const response = await fetch('/api/bots/agec/session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Workstation-Bots': '1' },
     cache: 'no-store',

@@ -11,15 +11,15 @@ import (
 )
 
 // The old hub remains the read-only source of the one-time import. The native
-// host writes Orca records using its own store and journal, never through SQL.
-type orcaHistoryItem struct {
+// host writes agec records using its own store and journal, never through SQL.
+type agecHistoryItem struct {
 	ID       string `json:"id"`
 	Role     string `json:"role"`
 	Text     string `json:"text"`
 	At       int64  `json:"at"`
 	Duration int64  `json:"duration,omitempty"`
 }
-type orcaProfile struct {
+type agecProfile struct {
 	ID        string            `json:"id"`
 	Name      string            `json:"name"`
 	Runtime   string            `json:"runtime"`
@@ -30,10 +30,10 @@ type orcaProfile struct {
 	Soul      string            `json:"soul,omitempty"`
 	Memory    string            `json:"memory,omitempty"`
 	Skills    map[string]string `json:"skills,omitempty"`
-	Messages  []orcaHistoryItem `json:"messages,omitempty"`
+	Messages  []agecHistoryItem `json:"messages,omitempty"`
 }
 
-func orcaAvatar(icon string) string {
+func agecAvatar(icon string) string {
 	legacy := map[string]string{
 		"": "H2", "🤖": "H2", "🐱": "H2", "🦉": "B1", "🐧": "P3", "🐳": "E1", "🦊": "F1",
 		"🐼": "K2", "🧭": "L2", "📚": "T1", "🪐": "M1", "🌤️": "O1", "🚀": "D1",
@@ -47,10 +47,10 @@ func orcaAvatar(icon string) string {
 	return icon
 }
 
-func (h *AgentHub) orcaProfiles() []orcaProfile {
+func (h *AgentHub) agecProfiles() []agecProfile {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	result := []orcaProfile{}
+	result := []agecProfile{}
 	if !h.botMode || h.ws.Bots == nil {
 		return result
 	}
@@ -64,11 +64,11 @@ func (h *AgentHub) orcaProfiles() []orcaProfile {
 		if ag.Archived {
 			continue
 		}
-		profile := orcaProfile{
+		profile := agecProfile{
 			ID: ag.ID, Name: ag.Name, Runtime: ag.Runtime, Model: ag.Model, Reasoning: ag.Reasoning,
 			Soul: ag.Persona, Memory: ag.MemoryMD, Paused: !ag.Enabled || h.ws.Bots.Disabled, Skills: map[string]string{},
 		}
-		// Orca calls DeepSeek's native chat provider dsh.
+		// agec calls DeepSeek's native chat provider dsh.
 		if profile.Runtime == "deepseek" {
 			profile.Runtime = "dsh"
 		}
@@ -89,7 +89,7 @@ func (h *AgentHub) orcaProfiles() []orcaProfile {
 			}
 		}
 		if p := h.ws.Bots.Profiles[ag.ID]; p != nil {
-			profile.Avatar = orcaAvatar(p.Icon)
+			profile.Avatar = agecAvatar(p.Icon)
 		}
 		seen := make(map[string]bool)
 		for _, list := range [][]AgentMessage{h.archive, h.ws.Messages} {
@@ -115,7 +115,7 @@ func (h *AgentHub) orcaProfiles() []orcaProfile {
 					continue
 				}
 				seen[m.ID] = true
-				profile.Messages = append(profile.Messages, orcaHistoryItem{ID: m.ID, Role: role, Text: m.Content, At: at.UnixMilli(), Duration: durations[m.ID]})
+				profile.Messages = append(profile.Messages, agecHistoryItem{ID: m.ID, Role: role, Text: m.Content, At: at.UnixMilli(), Duration: durations[m.ID]})
 			}
 		}
 		sort.SliceStable(profile.Messages, func(i, j int) bool { return profile.Messages[i].At < profile.Messages[j].At })
@@ -124,7 +124,7 @@ func (h *AgentHub) orcaProfiles() []orcaProfile {
 	return result
 }
 
-func (h *AgentHub) prepareOrcaImport(root string) error {
+func (h *AgentHub) prepareAgecImport(root string) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (h *AgentHub) prepareOrcaImport(root string) error {
 			return err
 		}
 	}
-	raw, err := json.Marshal(h.orcaProfiles())
+	raw, err := json.Marshal(h.agecProfiles())
 	if err != nil {
 		return err
 	}

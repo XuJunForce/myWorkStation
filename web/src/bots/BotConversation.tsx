@@ -60,7 +60,7 @@ import {
 import { MessageRail } from './MessageRail'
 import { CopyButton } from './CopyButton'
 
-import { clockText, duration, LoadingSpinner, useElapsed } from './orca'
+import { clockText, duration, LoadingSpinner, useElapsed } from './agec'
 import { ModelPicker } from './ModelPicker'
 import { LocalDictation } from '../LocalDictation'
 import { modelLabel } from '../agentWorkspaceLabels'

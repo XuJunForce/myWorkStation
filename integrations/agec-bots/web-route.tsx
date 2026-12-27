@@ -12,10 +12,12 @@ import { useBotHostOrcaAccount } from '@/lib/bot-host-orca-account'
 import { publishWorkstationSharing } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import { reportError } from './web/workstation-session'
+import { useCloseShortcut } from './web/workstation-close-shortcut'
 
 // Only the outer URL, navigation and theme belong to the enclosing workstation.
 // Chat selection, tabs, files, dialogs and RPC all remain owned by Orca.
-export function WorkstationBots(): null {
+export function WorkstationBots() {
+  const closeShortcut = useCloseShortcut()
   const ready = useAppStoreKey('persistedUIReady')
   const restored = useAppStoreKey('workspaceSessionReady')
   const bots = useBots(ready, 'roster')
@@ -126,5 +128,7 @@ export function WorkstationBots(): null {
       window.parent.postMessage({ type: 'bots:active', bot: current?.name ?? '', room: room ?? '' }, location.origin)
     }
   }, [route, current?.name, room])
-  return null
+  return closeShortcut ? (
+    <style>{'.titlebar-app-name::after { content: "⌘W"; font-size: 11px; font-weight: 500; opacity: .8; margin-left: 2px }'}</style>
+  ) : null
 }

@@ -19,7 +19,7 @@ import (
 // Only this listener may be put behind an HTTPS reverse proxy.
 func (a *App) collaborationPortal(dist, origin string) http.Handler {
 	mux := http.NewServeMux()
-	if a.bots != nil && a.orca == nil {
+	if a.bots != nil && a.agec == nil {
 		mux.HandleFunc("POST /collab/api/bots/{rule}", a.receiveBotEvent)
 		mux.HandleFunc("GET /collab/api/bots/{rule}/{receipt}", a.botReceipt)
 	}

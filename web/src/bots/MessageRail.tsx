@@ -1,4 +1,4 @@
-// Adapted from Orca's native-chat/viewport/rail (MIT, docs/BOTS-LICENSES.md).
+// Adapted from upstream native-chat/viewport/rail (MIT, docs/BOTS-LICENSES.md).
 import React, { useLayoutEffect, useState } from 'react'
 import type { AgentMessage as NativeChatRailItem } from '../agentWorkspaceApi'
 const NATIVE_CHAT_RAIL_MAX_TICKS = 20

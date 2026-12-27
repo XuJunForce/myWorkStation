@@ -1,4 +1,4 @@
-// Orca · status-bar/accounts/provider-icons.tsx (MIT, see docs/BOTS-LICENSES.md)
+// Upstream · status-bar/accounts/provider-icons.tsx (MIT, see docs/BOTS-LICENSES.md)
 import type React from 'react'
 export function OpenAIIcon({ size = 14, className }: { size?: number; className?: string }): React.JSX.Element {
   return (

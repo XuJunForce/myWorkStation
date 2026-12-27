@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestOrcaImportPreservesOwnerHistoryOnly(t *testing.T) {
+func TestAgecImportPreservesOwnerHistoryOnly(t *testing.T) {
 	start := time.Date(2026, 12, 19, 3, 4, 0, 7000000, time.UTC)
 	item := func(key, sender string, sec int) AgentMessage {
 		return AgentMessage{ID: key, Channel: "dm:local", Author: sender, Content: key, Created: start.Add(time.Duration(sec) * time.Second).Format(time.RFC3339Nano)}
@@ -35,8 +35,8 @@ func TestOrcaImportPreservesOwnerHistoryOnly(t *testing.T) {
 		Messages: []AgentMessage{reminder, first, external, deleted, foreign, item("unknown", "somebody", 5), answer},
 		Traces:   []AgentTrace{{Action: "run", MessageID: answer.ID, DurationMs: 6000}},
 	}, archive: []AgentMessage{first}}
-	dir := filepath.Join(t.TempDir(), "orca")
-	if err := h.prepareOrcaImport(dir); err != nil {
+	dir := filepath.Join(t.TempDir(), "agec")
+	if err := h.prepareAgecImport(dir); err != nil {
 		t.Fatal(err)
 	}
 	staged := filepath.Join(dir, "workstation-import-v1.json")
@@ -47,7 +47,7 @@ func TestOrcaImportPreservesOwnerHistoryOnly(t *testing.T) {
 	if info, err := os.Stat(staged); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("expected a private staged import: %v", err)
 	}
-	var profiles []orcaProfile
+	var profiles []agecProfile
 	if json.Unmarshal(data, &profiles) != nil || len(profiles) != 1 {
 		t.Fatal("unexpected bot list")
 	}
@@ -59,7 +59,7 @@ func TestOrcaImportPreservesOwnerHistoryOnly(t *testing.T) {
 		t.Fatalf("unexpected owner chat %+v", p.Messages)
 	}
 	h.ws.Messages = nil
-	if err := h.prepareOrcaImport(dir); err != nil {
+	if err := h.prepareAgecImport(dir); err != nil {
 		t.Fatal(err)
 	}
 	next, _ := os.ReadFile(staged)
@@ -69,30 +69,30 @@ func TestOrcaImportPreservesOwnerHistoryOnly(t *testing.T) {
 	if err := os.Rename(staged, filepath.Join(dir, "workstation-imported-v1.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.prepareOrcaImport(dir); err != nil {
+	if err := h.prepareAgecImport(dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(staged); !os.IsNotExist(err) {
 		t.Fatal("staged a completed import again")
 	}
 	h.botMode = false
-	if len(h.orcaProfiles()) != 0 {
+	if len(h.agecProfiles()) != 0 {
 		t.Fatal("imported the multi-agent workspace")
 	}
 }
 
-func TestOrcaEnvironment(t *testing.T) {
+func TestAgecEnvironment(t *testing.T) {
 	dir := t.TempDir()
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"ORCA_USER_DATA", "ORCA_TOKEN", "MWS_MYSQLD", "NODE_OPTIONS", "NODE_PATH", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "ELECTRON_RUN_AS_NODE"} {
+	for _, key := range []string{"WORK_CLI_AGEC_DATA", "ORCA_USER_DATA", "ORCA_TOKEN", "MWS_MYSQLD", "NODE_OPTIONS", "NODE_PATH", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "ELECTRON_RUN_AS_NODE"} {
 		t.Setenv(key, "excluded-from-child")
 	}
 	t.Setenv("GIT_CEILING_DIRECTORIES", "/example")
-	env := orcaEnv(dir)
-	if strings.Contains(strings.Join(env, "\n"), "excluded-from-child") || !slices.Contains(env, "ORCA_USER_DATA="+dir) || !slices.Contains(env, "GIT_CEILING_DIRECTORIES="+root+string(os.PathListSeparator)+"/example") {
+	env := agecEnv(dir)
+	if strings.Contains(strings.Join(env, "\n"), "excluded-from-child") || !slices.Contains(env, "WORK_CLI_AGEC_DATA="+dir) || !slices.Contains(env, "ORCA_USER_DATA="+dir) || !slices.Contains(env, "GIT_CEILING_DIRECTORIES="+root+string(os.PathListSeparator)+"/example") {
 		t.Fatal("unexpected embedded host environment")
 	}
 	d := filepath.Join(dir, "alias")
@@ -100,19 +100,19 @@ func TestOrcaEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &AgentHub{}
-	if err := h.prepareOrcaImport(d); err == nil {
+	if err := h.prepareAgecImport(d); err == nil {
 		t.Fatal("followed an unrelated profile")
 	}
 }
 
-func TestOrcaRuntimeIdentity(t *testing.T) {
-	o := orcaBots{root: t.TempDir()}
+func TestAgecRuntimeIdentity(t *testing.T) {
+	o := agecBots{root: t.TempDir()}
 	const endpoint = "ws://127.0.0.1:40123"
 	meta := `{"runtimeId":"instance","authToken":"private","transports":[{"kind":"unix","endpoint":"/tmp/only-this.sock"},{"kind":"websocket","endpoint":"ws://127.0.0.1:40123"}]}`
 	if err := os.WriteFile(filepath.Join(o.root, "orca-runtime.json"), []byte(meta), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []orcaReady{
+	for _, r := range []agecReady{
 		{ID: "old", Endpoint: endpoint}, {ID: "instance", Endpoint: "ws://127.0.0.1:40124"}, {ID: "instance", Endpoint: endpoint + "/else"},
 		{ID: "instance", Endpoint: "ws://127.0.0.1@elsewhere:4000"}, {ID: "instance", Endpoint: "ws://127.0.0.1:0"},
 	} {
@@ -120,19 +120,19 @@ func TestOrcaRuntimeIdentity(t *testing.T) {
 			t.Errorf("accepted invalid record %v", r)
 		}
 	}
-	rt, err := o.resolveRuntime(orcaReady{ID: "instance", Endpoint: endpoint})
+	rt, err := o.resolveRuntime(agecReady{ID: "instance", Endpoint: endpoint})
 	if err != nil || rt.socket != "/tmp/only-this.sock" || rt.upstream.Host != "127.0.0.1:40123" {
 		t.Fatal("valid host rejected", err)
 	}
 }
 
-func TestOrcaBrowserTransport(t *testing.T) {
-	o := &orcaBots{release: t.TempDir(), state: "starting"}
+func TestAgecBrowserTransport(t *testing.T) {
+	o := &agecBots{release: t.TempDir(), state: "starting"}
 	mux := http.NewServeMux()
-	(&App{orca: o}).registerOrcaBots(mux)
+	(&App{agec: o}).registerAgecBots(mux)
 	const local = "http://127.0.0.1:47821"
-	const pair = "/api/bots/orca/session"
-	const socket = "/api/bots/orca/socket?orca-client=web"
+	const pair = "/api/bots/agec/session"
+	const socket = "/api/bots/agec/socket?agec-client=web"
 	for _, test := range []struct {
 		method, path, origin, site, body string
 		want                             int
@@ -148,7 +148,7 @@ func TestOrcaBrowserTransport(t *testing.T) {
 		{"GET", socket, local, "same-origin", "", 503},
 		{"GET", socket, local, "cross-site", "", 403},
 		{"GET", socket + "&token=x", local, "same-origin", "", 403},
-		{"GET", "/orca-bots/orcad/orcad.js", local, "same-origin", "", 404},
+		{"GET", "/agec-bots/agec/agecd.js", local, "same-origin", "", 404},
 		{"GET", "/api/bots/sync", local, "same-origin", "", 404},
 	} {
 		req := httptest.NewRequest(test.method, local+test.path, strings.NewReader(test.body))
@@ -165,7 +165,7 @@ func TestOrcaBrowserTransport(t *testing.T) {
 	}
 }
 
-func TestOrcaPairingUsesOnlyThisHost(t *testing.T) {
+func TestAgecPairingUsesOnlyThisHost(t *testing.T) {
 	// macOS has a short sockaddr_un: keep the test socket path short as well.
 	dir, err := os.MkdirTemp("/tmp", "mws-bots-")
 	if err != nil {
@@ -178,7 +178,7 @@ func TestOrcaPairingUsesOnlyThisHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	rt := &orcaRuntime{socket: sock, id: "current", token: "host-only-key", upstream: url.URL{Scheme: "http", Host: "127.0.0.1:41120"}}
+	rt := &agecRuntime{socket: sock, id: "current", token: "host-only-key", upstream: url.URL{Scheme: "http", Host: "127.0.0.1:41120"}}
 	done := make(chan error, 1)
 	go func() {
 		c, e := listener.Accept()
@@ -211,5 +211,45 @@ func TestOrcaPairingUsesOnlyThisHost(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAgecDataDir(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "agec")
+	legacy := filepath.Join(base, "orca")
+	check := func(want string) {
+		t.Helper()
+		got, err := agecDataDir(base)
+		if err != nil || got != want {
+			t.Fatalf("got %q, %v, want %q", got, err, want)
+		}
+	}
+	check(target)
+	for _, dir := range []string{target, legacy} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(target)
+	if err := os.WriteFile(filepath.Join(legacy, "existing"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(legacy)
+	if err := os.WriteFile(filepath.Join(target, "new"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agecDataDir(base); err == nil {
+		t.Fatal("silently selected one of two profiles")
+	}
+}
+
+func TestAgecDataDirRejectsLink(t *testing.T) {
+	base := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(base, "orca")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agecDataDir(base); err == nil {
+		t.Fatal("followed profile symlink")
 	}
 }

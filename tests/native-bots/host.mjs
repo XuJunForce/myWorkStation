@@ -84,9 +84,9 @@ export async function until(check, description, timeout = 20000) {
 
 export async function makeHost() {
   mkdirSync(work, { recursive: true })
-  const lab = mkdtempSync(join(work, 'orca-test-'))
+  const lab = mkdtempSync(join(work, 'agec-test-'))
   const data = join(lab, 'data')
-  const profile = join(data, 'bots/orca')
+  const profile = join(data, 'bots/agec')
   const tools = join(lab, 'bin')
   const home = join(lab, 'home')
   const server = join(lab, 'workstation')
@@ -119,7 +119,7 @@ export async function makeHost() {
   const alive = async () => {
     try {
       const engine = await (await fetch(base + '/api/bots/engine', { signal: AbortSignal.timeout(1400) })).json()
-      return engine.state === 'ready' && engine.mode === 'orca'
+      return engine.state === 'ready' && engine.mode === 'agec'
     } catch {
       return false
     }
@@ -128,6 +128,10 @@ export async function makeHost() {
     for (const target of [home, tools, dirname(seedFile)]) mkdirSync(target, { recursive: true, mode: 0o700 })
     copyFileSync(join(import.meta.dirname, 'codex.cjs'), shim)
     copyFileSync(join(import.meta.dirname, 'mcp.cjs'), mcp)
+    if (process.env.WORK_CLI_BINARY) {
+      copyFileSync(process.env.WORK_CLI_BINARY, join(tools, 'work-cli'))
+      chmodSync(join(tools, 'work-cli'), 0o700)
+    }
     chmodSync(shim, 0o755)
     writeFileSync(join(tools, 'package.json'), JSON.stringify({ private: true, type: 'commonjs' }))
     writeFileSync(seedFile, saved, { mode: 0o600 })
@@ -140,6 +144,9 @@ export async function makeHost() {
       }
     }
     run('npm', ['run', 'build:bots'])
+    const source = resolve(process.env.MWS_AGEC_BUILD_CACHE || process.env.MWS_ORCA_BUILD_CACHE ||
+      join(project, '.tools'), 'orca-bots-2d453896')
+    run(join(source, 'node_modules/.bin/tsx'), [join(import.meta.dirname, 'instructions.cjs'), source])
     run('npm', ['run', 'build', '--', '--outDir', dist])
     run(go, ['build', '-o', server, './server'])
   }
@@ -227,17 +234,44 @@ export async function makeHost() {
     log,
     bot: join(profile, 'bots/bot'),
     cliBots() {
-      const response = JSON.parse(
-        execFileSync(join(profile, 'cli/bin/orca'), ['bot', 'list', '--json'], {
-          cwd: lab,
-          env: { ...env, ORCA_USER_DATA: profile },
-          timeout: 15000,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-      )
-      assert.equal(response.ok, true)
-      return response.result.bots.map(({ id, name }) => ({ id, name }))
+      const run = (binary, args) => execFileSync(binary, args, {
+        cwd: lab,
+        env: { ...env, ORCA_USER_DATA: profile, WORK_CLI_AGEC_DATA: profile },
+        timeout: 15000,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const list = (binary, args) => {
+        const response = JSON.parse(run(binary, [...args, 'list', '--json']))
+        assert.equal(response.ok, true)
+        return response.result.bots.map(({ id, name }) => ({ id, name }))
+      }
+      const expected = list(join(profile, 'cli/bin/orca'), ['bot'])
+      const cli = process.env.WORK_CLI_BINARY
+      if (cli) {
+        for (const path of [['agec', 'bot'], ['bot'], ['agec', '--bot'], ['--bot']]) {
+          assert.deepEqual(list(cli, path), expected)
+        }
+        assert.match(run(cli, ['bot', '--help']), /Usage: work-cli agec bot /)
+        const roster = run(cli, ['bot', 'list'])
+        assert.match(roster, /work-cli agec orchestration send/)
+        assert.doesNotMatch(roster, /\borca (bot|orchestration) /)
+        assert.doesNotMatch(run(cli, ['agec', '--help']), /\borca\b/i)
+        const schema = JSON.parse(run(cli, ['agec', 'agent-context', '--json']))
+        assert.equal(schema.commands.length, schema.commandCount)
+        const listCommand = schema.commands.find(({ command }) => command === 'bot list')
+        assert.deepEqual(listCommand.path, ['bot', 'list'])
+        assert.match(listCommand.usage, /^work-cli agec bot list/)
+        assert.ok(listCommand.flags.includes('json'))
+        assert.doesNotMatch(JSON.stringify(schema), /\bOrca\b(?!\.app|\.yaml)/)
+        const skills = JSON.parse(run(cli, ['agec', 'skills', 'list', '--json']))
+        assert.ok(skills.topics.some(({ name }) => name === 'agec-cli'))
+        const guide = JSON.parse(run(cli, ['agec', 'skills', 'get', 'agec-cli', '--reference', 'bots', '--json']))
+        assert.equal(guide.name, 'agec-cli')
+        assert.match(guide.markdown, /work-cli agec bot/)
+        assert.doesNotMatch(guide.markdown, /\bORCA\b/)
+      }
+      return expected
     },
     verifyLog() {
       assert.doesNotMatch(read(log), /pathspec .* did not match|Error: invalid-page|orca:\/\/pair\?|authToken":/)

@@ -1,21 +1,36 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { installBranding } from './host-branding.mjs'
+import { installBotInstructions } from './host-bot-instructions.mjs'
 
 // These are host and application-shell seams only. The Bots components, catalog, RPC handlers,
 // scheduling, permissions, and chat providers all come from the same upstream commit.
 export function installIntegration(root, revision) {
+  // Several overlays can touch the same source. Always start each build from
+  // the pristine pinned file, then compose this build's edits in order.
+  const touched = new Set()
   function edit(relative, ...edits) {
     const original = join(root, '.workstation-original', relative)
     const file = join(root, relative)
-    if (!existsSync(original)) {
+    const saved = existsSync(original)
+    const input = readFileSync(saved && !touched.has(relative) ? original : file, 'utf8')
+    let text = input
+    for (const change of edits) {
+      if (typeof change === 'function') {
+        text = change(text, relative)
+        continue
+      }
+      const [before, after] = change
+      const count = typeof before === 'string' ? text.split(before).length - 1 : [...text.matchAll(before)].length
+      if (count !== 1) throw new Error('agec upstream mismatch in ' + relative + ' at ' + before)
+      text = text.replace(before, () => after)
+    }
+    if (text === input && !saved) return
+    if (!saved) {
       mkdirSync(dirname(original), { recursive: true })
       copyFileSync(file, original)
     }
-    let text = readFileSync(original, 'utf8')
-    for (const [before, after] of edits) {
-      if (text.split(before).length !== 2) throw new Error('Orca source mismatch in ' + relative + ' at ' + before)
-      text = text.replace(before, () => after)
-    }
+    touched.add(relative)
     writeFileSync(file, text)
   }
   const install = (local, target) => copyFileSync(join(import.meta.dirname, local), join(root, target))
@@ -101,6 +116,21 @@ export function installIntegration(root, revision) {
 
   const renderer = 'src/renderer/src/'
   install('web-session.ts', renderer + 'web/workstation-session.ts')
+  install('web-google-setup.ts', renderer + 'web/workstation-google-setup.ts')
+  edit(
+    renderer + 'web/web-preload-api.ts',
+    [
+      "import { withFallback } from './preload-api/web-fallback-api'",
+      "import { withFallback } from './preload-api/web-fallback-api'\nimport { webGoogleSetup } from './workstation-google-setup'",
+    ],
+    ['    runtime: createWebRuntimeApi(),', '    googleSetup: webGoogleSetup,\n    runtime: createWebRuntimeApi(),']
+  )
+  // Keep the owner's click on the stack when the card has no remote file to look for.
+  edit(renderer + 'components/bots/google/use-google-client-file.ts', [
+    'if (askHost && (await options?.tryHost?.()))',
+    'if (askHost && options?.tryHost && (await options.tryHost()))',
+  ])
+  install('web-close-shortcut.ts', renderer + 'web/workstation-close-shortcut.ts')
   install('web-route.tsx', renderer + 'WorkstationBots.tsx')
   // In the web shell the desktop account IPC bridge is absent. The host reports
   // sharing availability, never access credentials. An unsigned owner sees only
@@ -175,4 +205,7 @@ export function installIntegration(root, revision) {
     '  settings.floatingTerminalEnabled = false // A browser tab cannot host it, whatever was stored (#40268).',
     '  // The embedded workstation uses the in-page terminal panel.',
   ])
+  install('host-help.ts', 'src/cli/workstation-help.ts')
+  installBranding(root, edit)
+  installBotInstructions(edit)
 }

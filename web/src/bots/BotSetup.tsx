@@ -28,8 +28,8 @@ import { home, memberPath, root, runtimeNames, useBotAction, type Bots, type Nav
 import { fromTemplate, templates, type BotPackage } from './catalog'
 import { readBotFiles } from './import'
 
-import { BotIcon, mascotChoices, mascotId } from './orca'
-export { BotIcon } from './orca'
+import { BotIcon, mascotChoices, mascotId } from './agec'
+export { BotIcon } from './agec'
 
 export function BotError({ error }: { error?: string }) {
   return error ? (
@@ -231,7 +231,7 @@ export function BotGallery({
                 <div>
                   <h2>{current.name}</h2>
                   <small>
-                    {current.category} · 由 Orca 提供 <BadgeCheck size={14} aria-label="Orca 官方模板" />
+                    {current.category} · 由 agec 提供 <BadgeCheck size={14} aria-label="agec 官方模板" />
                   </small>
                 </div>
               </div>
@@ -300,7 +300,7 @@ export function BotGallery({
   )
 }
 
-// Mirrors Orca's NewBotPictureButton. Only use local mascot IDs from the catalog.
+// Mirrors the upstream NewBotPictureButton. Only use local mascot IDs from the catalog.
 function NewBotPicture({ icon, choose }: { icon: string; choose: (next: string) => void }) {
   const [open, toggle] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)

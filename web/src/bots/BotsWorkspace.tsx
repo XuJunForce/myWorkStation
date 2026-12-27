@@ -21,13 +21,13 @@ function currentRoute() {
 
 function initialURL(dark: boolean) {
   const params = new URLSearchParams({ theme: dark ? 'dark' : 'light', ...currentRoute() })
-  return '/orca-bots/web-index.html?' + params
+  return '/agec-bots/web-index.html?' + params
 }
 
 export function BotsWorkspace({ dark }: { dark: boolean }) {
   const goHome = useContext(ReturnToWorkbench)
   const frame = useRef<HTMLIFrameElement>(null)
-  const [mode, setMode] = useState<'orca' | 'mock'>()
+  const [mode, setMode] = useState<'agec' | 'mock'>()
   const [failure, setFailure] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [url, setURL] = useState(() => initialURL(dark))
@@ -42,7 +42,7 @@ export function BotsWorkspace({ dark }: { dark: boolean }) {
         if (!response.ok) throw new Error()
         const engine = await response.json()
         if (abort.signal.aborted) return
-        if (engine.state === 'ready' && (engine.mode === 'orca' || engine.mode === 'mock')) {
+        if (engine.state === 'ready' && (engine.mode === 'agec' || engine.mode === 'mock')) {
           setMode(engine.mode)
           return
         }
@@ -60,7 +60,7 @@ export function BotsWorkspace({ dark }: { dark: boolean }) {
   }, [attempt])
 
   useEffect(() => {
-    if (mode !== 'orca') return
+    if (mode !== 'agec') return
     const send = (data: object) => frame.current?.contentWindow?.postMessage(data, location.origin)
     const onRoute = () => send({ type: 'bots:open', ...currentRoute() })
     const onTheme = () => send({ type: 'bots:theme', theme })
@@ -88,7 +88,7 @@ export function BotsWorkspace({ dark }: { dark: boolean }) {
 
   if (failure)
     return (
-      <div className="orca-bots-status" role="alert">
+      <div className="agec-bots-status" role="alert">
         <WorkbenchButton />
         {failure}
         <button
@@ -110,16 +110,16 @@ export function BotsWorkspace({ dark }: { dark: boolean }) {
         <OfflineBots />
       </Suspense>
     )
-  if (mode !== 'orca')
+  if (mode !== 'agec')
     return (
-      <div className="orca-bots-status" role="status">
+      <div className="agec-bots-status" role="status">
         正在连接 Bots…
       </div>
     )
   return (
     <iframe
       ref={frame}
-      className="orca-bots-client"
+      className="agec-bots-client"
       title="Bots"
       src={url}
       allow="clipboard-read; clipboard-write; microphone"

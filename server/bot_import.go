@@ -48,7 +48,7 @@ func cleanBotImport(s string) string {
 // model/connector configuration is accepted from a package.
 func readBotPackage(src io.Reader) (botImportPreview, error) {
 	var out botImportPreview
-	invalid := errors.New("请检查 Orca 分享包格式、大小和文件清单")
+	invalid := errors.New("请检查 agec 分享包格式、大小和文件清单")
 	gz, err := gzip.NewReader(src)
 	if err != nil {
 		return out, invalid

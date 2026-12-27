@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { type BotContext, chatName, home, type Tab } from './api'
-import { BotIcon, WorkingMark } from './orca'
+import { BotIcon, WorkingMark } from './agec'
 import { Options, type ChatEdit } from './BotSidebar'
 
 export function ChatTabs({

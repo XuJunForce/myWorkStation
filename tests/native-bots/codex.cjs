@@ -3,7 +3,8 @@
 // setup, tool injection, persistence, RPC, streaming and cancellation.
 const { execFileSync } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync } = require('node:fs')
+const assert = require('node:assert/strict')
 const { join } = require('node:path')
 const { createInterface } = require('node:readline')
 
@@ -60,6 +61,44 @@ function inspectTools(config = {}) {
   }
 }
 let active
+// Exercise the same executable and thread-scoped routing an agent tool
+// receives. Only run fixed reads against this test's isolated host.
+const botConfigs = new Map()
+function checkInstructions(threadId, params) {
+  const text = params.developerInstructions
+  if (!text?.includes('## SOUL.md')) return
+  const profile = join(__dirname, '../data/bots/agec')
+  const config = params.config ?? {}
+  const setup = Object.fromEntries(Object.entries(config)
+    .filter(([k]) => k.startsWith('shell_environment_policy.set.'))
+    .map(([k, v]) => [k.slice('shell_environment_policy.set.'.length), v]))
+  assert.equal(setup.WORK_CLI_AGEC_DATA, profile)
+  assert.ok(setup.ORCA_AGENT_SESSION_ID)
+  assert.ok(params.cwd.startsWith(profile + '/bots/'))
+  assert.match(text, /a bot that runs in agec\./)
+  assert.match(text, /work-cli agec bot list/)
+  assert.match(text, /work-cli agec skills get agec-cli --reference/)
+  assert.doesNotMatch(text, /orca|work-cli agec work-cli/i)
+  const home = readFileSync(join(params.cwd, 'AGENTS.md'), 'utf8')
+  assert.match(home, /work-cli agec bot memory forget/)
+  assert.doesNotMatch(home, /orca/i)
+  botConfigs.set(threadId, { setup, cwd: params.cwd })
+  appendFileSync(join(__dirname, 'calls.log'), 'agec/instructions\n')
+}
+function checkBotCommands(threadId) {
+  const config = botConfigs.get(threadId)
+  if (!config || !existsSync(join(__dirname, 'work-cli'))) return
+  botConfigs.delete(threadId)
+  const run = (...args) => JSON.parse(execFileSync('work-cli', ['agec', ...args, '--json'], {
+    cwd: config.cwd, env: { ...process.env, ...config.setup },
+    timeout: 8000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }))
+  const bots = run('bot', 'list')
+  assert.ok(bots.ok && bots.result.bots.some((b) => b.name === '泡泡'))
+  assert.equal(run('skills', 'get', 'agec-cli', '--reference', 'bots').name, 'agec-cli')
+  assert.equal(run('bot', 'connectors').ok, true)
+  appendFileSync(join(__dirname, 'calls.log'), 'agec/commands\n')
+}
 function handle({ method, params = {}, id }) {
   if (typeof method !== 'string' || id === undefined) return
   appendFileSync(join(__dirname, 'calls.log'), method + '\n')
@@ -100,6 +139,7 @@ function handle({ method, params = {}, id }) {
         status: { type: 'idle' },
       }
       threads.set(key, thread)
+      if (method === 'thread/start') checkInstructions(key, params)
       respond({ thread, model, cwd: thread.cwd, serviceTier: null, reasoningEffort: 'high', modelProvider: 'openai' })
       if (method === 'thread/start') notify('thread/started', { thread })
       return
@@ -109,6 +149,7 @@ function handle({ method, params = {}, id }) {
       const turn = { id: randomUUID(), items: [], status: 'inProgress', error: null }
       respond({ turn })
       notify('turn/started', { threadId, turn })
+      checkBotCommands(threadId)
       active = {
         turn,
         threadId,

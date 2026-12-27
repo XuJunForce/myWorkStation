@@ -3,7 +3,7 @@ import { Hourglass, Loader2 } from 'lucide-react'
 import type { Agent, AgentActivityRow, AgentChannel, AgentQueuedJob } from '../agentWorkspaceApi'
 import { needsYou, related, type Bots } from './api'
 
-// Orca src/shared/bot-avatar.ts. Keep the short IDs in the workstation's existing icon field.
+// Upstream src/shared/bot-avatar.ts. Keep the short IDs in the workstation's existing icon field.
 export const mascots = [
   'A1',
   'B1',
@@ -46,7 +46,7 @@ export function mascotId(icon?: string) {
   return id && mascots.includes(id) ? id : legacy[icon || '🤖'] || ''
 }
 
-// BotAvatarTileFrame (Orca). Never treat a value from an imported bot as a URL.
+// Upstream BotAvatarTileFrame. Never treat a value from an imported bot as a URL.
 export function BotIcon({ value, large = false }: { value?: string; large?: boolean }) {
   const id = mascotId(value)
   return (
@@ -124,7 +124,7 @@ export function botLine(bot: Agent, ws: Bots, activity: BotActivity) {
   const busy = !!job || bot.status === 'working'
   const paused = !bot.enabled || ws.bots.disabled || bot.status === 'stopped'
   const asks = ws.tasks.filter((t) => needsYou(t) && related(t, bot.id)).length
-  // Orca selects the latest activity across a bot's own chats and threads.
+  // agec selects the latest activity across a bot's own chats and threads.
   let last: AgentActivityRow | undefined
   for (const chat of ws.channels) {
     if (chat.archived || chat.dmAgent !== bot.id) continue

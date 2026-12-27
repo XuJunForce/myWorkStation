@@ -2,7 +2,7 @@
 
 Quiet.md（s1dashu，MIT）：设计、DocxXML 格式及保存流程参考；`web/src/SlashMenu.tsx` 的项目顺序、分组和搜索词改写自 `src/editor/menus.rs`；`tests/fixtures/quiet-all-blocks.xml` 为其测试 fixture。原许可：`docs/QUIET-MD-LICENSE`。
 
-Bots 使用 [Orca](https://github.com/stablyai/orca/tree/2d453896686ed0827213756f6a9d89f286877d68) 的 Web 渲染器、`orcad` 后端和随附的界面资源。工作站适配层负责构建、启动、设备配对、导航和旧版数据导入。源版本 `2d453896`，版权归 Lovecast Inc. 所有，见 [MIT 许可](web/public/licenses/Orca-LICENSE.txt)。界面使用原版 Geist 字体，见 [SIL OFL 1.1](web/public/licenses/Geist-OFL.txt)。旧版离线测试的计划解析使用 `github.com/robfig/cron/v3` v3.0.1 和 `github.com/teambition/rrule-go` v1.8.2。相关 MIT 许可见 [Bots 第三方许可](docs/BOTS-LICENSES.md)。
+agec Bots 使用 [Orca](https://github.com/stablyai/orca/tree/2d453896686ed0827213756f6a9d89f286877d68) 的 Web 渲染器、`orcad` 后端和随附的界面资源。工作站适配层负责构建、品牌文案与图标适配、启动、设备配对、导航和旧版数据导入。源版本 `2d453896`，版权归 Lovecast Inc. 所有，见 [MIT 许可](web/public/licenses/Orca-LICENSE.txt)。界面使用原版 Geist 字体，见 [SIL OFL 1.1](web/public/licenses/Geist-OFL.txt)。旧版离线测试的计划解析使用 `github.com/robfig/cron/v3` v3.0.1 和 `github.com/teambition/rrule-go` v1.8.2。相关 MIT 许可见 [Bots 第三方许可](docs/BOTS-LICENSES.md)。
 
 主要依赖：React（MIT）、Tiptap（MIT）、ProseMirror（MIT）、Lucide（ISC）、DOMPurify（Apache-2.0 或 MPL-2.0）、Marked（MIT）、Turndown 与 turndown-plugin-gfm（MIT）、Vite（MIT）、TypeScript（Apache-2.0）、Playwright（Apache-2.0）、Go（BSD-3-Clause）。详细版本见 package-lock.json，许可证原文随依赖分发在 node_modules 中。项目内 Go 工具链 LICENSE 见 `.tools/go/LICENSE`。
 

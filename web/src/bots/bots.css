@@ -199,7 +199,7 @@
   .bots-shell .bt-overview .bt-archived {flex-wrap:wrap}
   .bots-shell .bt-overview .bt-archived .bt-file {flex:1}
 }
-/* Orca • BotSidebarSection, BotSidebarRow and BotSidebarChatRow */
+/* Upstream • BotSidebarSection, BotSidebarRow and BotSidebarChatRow */
 @font-face {
   font-family:"Geist";
   src:url('/fonts/Geist-Variable.woff2') format('woff2');

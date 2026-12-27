@@ -468,7 +468,7 @@ test('需要你区分提问与审批，选项可补充，回答后继续同一�
   expect(items[0]).toMatchObject({ title: '确定格式', status: 'done', approval: { state: 'answered' } })
 })
 
-test('Orca 主聊天中的头像、气泡、按钮与实时等待提示保持一致', async ({ page }) => {
+test('agec 主聊天中的头像、气泡、按钮与实时等待提示保持一致', async ({ page }) => {
   await page.setViewportSize({ width: 1856, height: 1052 })
   await page.emulateMedia({ colorScheme: 'dark' })
   const bot = await create(page, 'BubbleDemo')

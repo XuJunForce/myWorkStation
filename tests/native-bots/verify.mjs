@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeHost, until } from './host.mjs'
+import { verifyGoogleImport } from './google-import.mjs'
 
 const live = await makeHost()
 const shots = process.env.MWS_BOTS_SHOTS ? resolve(process.env.MWS_BOTS_SHOTS) : undefined
@@ -10,7 +11,7 @@ const errors = []
 const paired = []
 let browser, context, page
 const file = (key) => join(live.bot, key)
-const ui = () => page.frameLocator('iframe.orca-bots-client')
+const ui = () => page.frameLocator('iframe.agec-bots-client')
 const button = (name, scope = ui()) => scope.getByRole('button', { name, exact: typeof name === 'string' }).first()
 const text = (name, scope = ui()) => scope.getByText(name, { exact: typeof name === 'string' }).first()
 const click = (name, scope) => button(name, scope).click()
@@ -32,6 +33,12 @@ const snapshot = async (name) => {
   await page.mouse.move(920, 765)
   await page.waitForTimeout(270)
   await page.screenshot({ path: join(shots, 'bots-' + name + '.png'), animations: 'disabled' })
+}
+async function selectMainChat() {
+  // A persisted editor can regain focus after a reload or restart. Choose
+  // the open workspace's tab instead of a chat from another bot in the sidebar.
+  await button('主页').waitFor({ timeout: 35000 })
+  await ui().getByText('主聊天', { exact: true }).last().click()
 }
 async function waitForChat() {
   await button('主页').waitFor({ timeout: 35000 })
@@ -58,7 +65,15 @@ async function openHome() {
   await cards.getByRole('link', { name: 'Bots' }).click()
   await waitForChat()
 }
+async function verifyBrand() {
+  await expect(button('返回工作台')).toHaveText('agec')
+  await expect(text('agec Mobile')).toBeVisible()
+  await expect(ui().locator('body')).not.toContainText(/\bOrca\b/i, { useInnerText: true })
+  await expect(ui().locator('.titlebar-logo, img[src*="orca-blue-preview"], .mp-orca-logo, link[rel="icon"]')).toHaveCount(0)
+  await expect(ui().locator('head title')).not.toHaveText(/orca/i)
+}
 async function verifyHome() {
+  await verifyBrand()
   const bots = (await rpc('bots.list')).bots
   assert.equal(bots.length, 1)
   const botId = bots[0].id
@@ -78,7 +93,7 @@ async function verifyHome() {
   const date = new Date(next)
   const today = new Date()
   const days = Math.round((new Date(next).setHours(0, 0, 0, 0) - today.setHours(0, 0, 0, 0)) / 86400000)
-  // Orca shortens a run to a relative minute, weekday, or day and time as appropriate.
+  // agec shortens a run to a relative minute, weekday, or day and time as appropriate.
   if (next - Date.now() < 3600000) {
     await expect(stamp).toHaveText(/\d+分钟后/)
   } else {
@@ -151,7 +166,15 @@ async function files() {
   await editor.fill('已从文件树修改角色。')
   await editor.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
   await until(() => live.read(file('SOUL.md')).includes('已从文件树修改角色。'), 'native editor save')
+  // Reload a formerly paired browser without creating a second device.
+  await page.evaluate(() => {
+    const key = 'orca.web.runtimeEnvironment.v1'
+    const stored = JSON.parse(localStorage.getItem(key))
+    stored.endpoints[0].endpoint = 'ws://' + location.host + '/api/bots/orca/socket'
+    localStorage.setItem(key, JSON.stringify(stored))
+  })
   await page.reload()
+  await selectMainChat()
   await waitForChat()
   console.log('Verified file tree, native editor save and reload')
 }
@@ -202,7 +225,7 @@ async function catalog() {
   await expect(button('添加 GitHub', dlg)).toBeVisible()
   await expect(button('添加 Vercel', dlg)).toHaveCount(0)
   await click('添加 GitHub', dlg)
-  await expect(text(/GitHub 通过 Orca Cloud 连接/)).toBeVisible()
+  await expect(text(/GitHub 通过 agec Cloud 连接/)).toBeVisible()
   await expect(button('登录')).toBeVisible()
   await click('取消')
   await dlg.waitFor({ state: 'hidden' })
@@ -214,7 +237,7 @@ async function catalog() {
   await click('添加', dlg)
   await expect(dlg).toContainText('已添加到', { timeout: 18000 })
   await click('完成', dlg)
-  console.log('Verified Orca connector catalog, search, filters and local tool consent')
+  console.log('Verified agec connector catalog, search, filters and local tool consent')
 }
 async function checkTool(botId) {
   const { own } = await rpc('bots.tools.list', { botId })
@@ -229,6 +252,11 @@ async function messaging() {
   await expect(text(/已工作 [1-9][0-9]* 秒/)).toBeVisible()
   await snapshot('pending')
   await expect(text('收到测试消息。')).toBeVisible({ timeout: 15000 })
+  assert.ok(live.calls().includes('agec/instructions'), 'expected the agec bot developer instructions')
+  if (process.env.WORK_CLI_BINARY) {
+    assert.ok(live.calls().includes('agec/commands'), 'expected working bot commands in the agent environment')
+    console.log('Verified work-cli agec from the bot thread, including caller-scoped connectors')
+  }
   await button('发送').waitFor()
   await send('这条将被中断')
   await click('停止智能体')
@@ -297,7 +325,7 @@ async function groupChat(first, second) {
   console.log('Verified group roster, room reload and history')
 }
 async function exercise() {
-  console.log('Building workstation and Orca')
+  console.log('Building workstation and agec')
   live.build()
   await live.start()
   live.duplicate()
@@ -312,7 +340,7 @@ async function exercise() {
   page.setDefaultTimeout(12000)
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 135)))
   page.on('response', async (response) => {
-    if (response.url() === live.base + '/api/bots/orca/session') {
+    if (response.url() === live.base + '/api/bots/agec/session') {
       const result = await response.json().catch(() => ({}))
       paired.push(result.reuse === true ? 'reuse' : result.offer ? 'offer' : 'failed')
     }
@@ -332,6 +360,7 @@ async function exercise() {
   await live.start()
   assert.notEqual(before, live.runtimeId())
   await page.goto(live.base + '/bots/' + encodeURIComponent('泡泡') + '?tab=files')
+  await selectMainChat()
   await waitForChat()
   await expect(button('SOUL.md')).toBeVisible()
   await expect(text('收到测试消息。')).toBeVisible()
@@ -343,8 +372,11 @@ async function exercise() {
   await click('返回工作台')
   await page.getByTitle('切换到浅色模式').click()
   await page.getByRole('link', { name: 'Bots' }).click()
-  await button('主页').waitFor()
+  await selectMainChat()
   await expect(ui().locator('html')).not.toHaveClass(/dark/)
+  await verifyBrand()
+  await expect(composer()).toBeVisible()
+  await expect(text('收到测试消息。')).toBeVisible()
   await snapshot('light')
   const second = await anotherBot()
   await groupChat(id, second)
@@ -362,6 +394,7 @@ async function exercise() {
     45000
   )
   await expect(button('主页')).toBeVisible()
+  await verifyGoogleImport({ live, botId: id, page, ui, rpc, snapshot, selectMainChat })
   assert.deepEqual(errors, [])
   await context.close()
   await live.stop('SIGKILL')

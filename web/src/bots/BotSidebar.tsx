@@ -29,7 +29,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { WorkingMark, botLine, chatAge, type BotActivity } from './orca'
+import { WorkingMark, botLine, chatAge, type BotActivity } from './agec'
 import { ManagementDialog } from '../ManagementDialog'
 import type { AgentChannel, AgentSearchResult } from '../agentWorkspaceApi'
 import { BotError, BotIcon } from './BotSetup'

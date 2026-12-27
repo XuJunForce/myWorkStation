@@ -74,7 +74,7 @@ export async function readBotFiles(files: File[]) {
     const text = await file.text()
     if (spec) {
       const data = JSON.parse(text)
-      if (!data || typeof data !== 'object' || !data.name) throw new Error('请选择 Bot 导出文件或 Orca 分享包')
+      if (!data || typeof data !== 'object' || !data.name) throw new Error('请选择 Bot 导出文件或 agec 分享包')
       out.name = clean(data.name)
       out.purpose = clean(data.purpose)
       out.icon = clean(data.icon).slice(0, 8)

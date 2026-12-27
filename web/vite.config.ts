@@ -36,7 +36,7 @@ export default defineConfig({root:'web',plugins:[react(),publishEntryLast(),{
    lib:{entry:resolve('web/src/openwebuiArticleLinks.ts'),name:'KnowledgeComposer',formats:['iife'],fileName:()=> 'knowledge-composer.js'},
   }})
  },
-}],server:{host:'127.0.0.1',port:5173,proxy:{'/api':{target:'http://127.0.0.1:47821',ws:true},'/orca-bots':'http://127.0.0.1:47821'}},build:{
+}],server:{host:'127.0.0.1',port:5173,proxy:{'/api':{target:'http://127.0.0.1:47821',ws:true},'/agec-bots':'http://127.0.0.1:47821'}},build:{
  // An open document may request its first lazy chunk after the next build.
  // Keep its original hashed modules together, including the shared entry.
  outDir:'../dist',emptyOutDir:false,

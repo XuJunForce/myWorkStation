@@ -14,7 +14,7 @@ func botShareArchive(t *testing.T, extra string, corrupt bool) []byte {
 	t.Helper()
 	files := [][2]string{
 		{"SOUL.md", "先核对事实\nCUSTOM_API_KEY = do-not-show\n明确来源"},
-		{"dev.orca.bot-sharing/bot.json", `{"schemaVersion":1,"name":"Orca 移植","purpose":"整理反馈","agentHint":"claude","tools":[{"name":"test"}],"connectors":[{"kind":"slack"}],"schedules":[{"name":"简报","rrule":"0 9 * * 1-5","prompt":"检查进展","timezone":"Asia/Shanghai","results":"chat","enabled":true}],"memory":[{"topic":"style"}],"skills":[{"name":"draft"}],"eventSuggestions":[]}`},
+		{"dev.orca.bot-sharing/bot.json", `{"schemaVersion":1,"name":"agec 移植","purpose":"整理反馈","agentHint":"claude","tools":[{"name":"test"}],"connectors":[{"kind":"slack"}],"schedules":[{"name":"简报","rrule":"0 9 * * 1-5","prompt":"检查进展","timezone":"Asia/Shanghai","results":"chat","enabled":true}],"memory":[{"topic":"style"}],"skills":[{"name":"draft"}],"eventSuggestions":[]}`},
 		{"memory/style.md", "偏好表格\n-----BEGIN RSA PRIVATE KEY-----\ndo-not-show\n-----END RSA PRIVATE KEY-----"},
 		{"skills/draft/SKILL.md", "---\nname: draft\n---\n写摘要"},
 		{"skills/draft/README.md", "不作为指令载入"},
@@ -51,7 +51,7 @@ func botShareArchive(t *testing.T, extra string, corrupt bool) []byte {
 	return data.Bytes()
 }
 
-func TestBotOrcaPackagePreviewAndCreate(t *testing.T) {
+func TestBotAgecPackagePreviewAndCreate(t *testing.T) {
 	a, _ := botFixture(t)
 	archive := botShareArchive(t, "memory/login.md", false)
 	req := httptest.NewRequest("POST", "http://127.0.0.1:47821/api/bots/import", bytes.NewReader(archive))
@@ -61,7 +61,7 @@ func TestBotOrcaPackagePreviewAndCreate(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &pkg) != nil {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if len(a.bots.ws.Agents) != 1 || strings.Contains(w.Body.String(), "do-not-show") || pkg.Name != "Orca 移植" || pkg.Soul != "先核对事实\n明确来源" || !strings.Contains(pkg.Memory, "偏好表格") || len(pkg.Skills) != 1 || !strings.Contains(pkg.Skills["draft"], "写摘要") || len(pkg.Rules) != 1 || pkg.Rules[0].Enabled || pkg.Skipped != 4 {
+	if len(a.bots.ws.Agents) != 1 || strings.Contains(w.Body.String(), "do-not-show") || pkg.Name != "agec 移植" || pkg.Soul != "先核对事实\n明确来源" || !strings.Contains(pkg.Memory, "偏好表格") || len(pkg.Skills) != 1 || !strings.Contains(pkg.Skills["draft"], "写摘要") || len(pkg.Rules) != 1 || pkg.Rules[0].Enabled || pkg.Skipped != 4 {
 		t.Fatalf("%+v", pkg)
 	}
 	created := botCall(t, a, "POST", "", map[string]any{"name": pkg.Name, "persona": pkg.Soul, "runtime": "codex", "bot": pkg}, 201).Agent

@@ -72,7 +72,7 @@ type App struct {
 	monitor         *MonitorStore
 	agents          *AgentHub
 	bots            *AgentHub
-	orca            *orcaBots
+	agec            *agecBots
 	vectors         *VectorStore
 	knowledge       *Knowledge
 }
@@ -917,7 +917,8 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("DELETE /api/monitor/groups/{id}", a.monitorDeleteGroup)
 	m.HandleFunc("POST /api/monitor/settings", a.monitorUpdateSettings)
 	a.registerCollaboration(m)
-	a.registerOrcaBots(m)
+	m.HandleFunc("POST /api/bots/close-shortcut", botsCloseShortcut)
+	a.registerAgecBots(m)
 	m.Handle("/collab/", a.collaborationPortal(dist, ""))
 	m.HandleFunc("GET /api/agents/sync", a.agentsSync)
 	m.HandleFunc("GET /api/agents/search", a.agentsSearch)
@@ -1097,13 +1098,13 @@ func main() {
 	data := flag.String("data", "data", "独立文档库")
 	dist := flag.String("dist", "dist", "网页构建目录")
 	agentRuntime := flag.String("agents", "real", "Agent 运行时：real 调用本机 CLI，mock 为离线模拟")
-	nativeBots := flag.Bool("native-bots", false, "在隔离测试中也使用原版 Orca Bots")
+	nativeBots := flag.Bool("native-bots", false, "在隔离测试中也使用完整 agec Bots")
 	migrateOnly := flag.Bool("migrate-only", false, "迁移并检查 MySQL 数据后退出")
 	isolatedTest := flag.Bool("isolated-test", false, "隔离测试：停用外部服务和本机监控探针")
 	agentWorkdir := flag.String("agent-workdir", "", "CLI Agent 的工作目录，默认为当前目录")
 	flag.Parse()
 	if *nativeBots && !*isolatedTest {
-		log.Fatal("-native-bots 仅供 -isolated-test 使用。正常启动默认已启用 Orca Bots")
+		log.Fatal("-native-bots 仅供 -isolated-test 使用。正常启动默认已启用 agec Bots")
 	}
 	if *isolatedTest && *agentRuntime != "mock" {
 		log.Fatal("-isolated-test 需要 -agents mock")
@@ -1189,12 +1190,12 @@ func main() {
 	defer a.agents.shutdownProcesses()
 	defer a.bots.shutdownProcesses()
 	if *agentRuntime == "real" || *nativeBots {
-		a.orca, e = startOrcaBots(monitorCtx, a.bots, filepath.Join(root, "bots", "orca"))
+		a.agec, e = startAgecBots(monitorCtx, a.bots, filepath.Join(root, "bots"))
 		if e != nil {
-			log.Printf("无法启动 Orca Bots: %v", e)
+			log.Printf("无法启动 agec Bots: %v", e)
 			return
 		}
-		defer a.orca.close()
+		defer a.agec.close()
 	}
 	if !*isolatedTest {
 		stopPortal, err := a.startCollaborationPortal(monitorCtx, *dist)
@@ -1204,7 +1205,7 @@ func main() {
 		defer stopPortal()
 	}
 	a.agents.recoverJobs()
-	if a.orca == nil {
+	if a.agec == nil {
 		a.bots.recoverJobs()
 		go a.bots.runReminders(monitorCtx)
 		if !*isolatedTest {

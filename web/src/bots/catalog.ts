@@ -1,4 +1,4 @@
-// Orca bot-template-catalog, zh.json and bot-template-skills (MIT, see docs/BOTS-LICENSES.md).
+// Upstream bot-template-catalog, zh.json and bot-template-skills (MIT, see docs/BOTS-LICENSES.md).
 import source from './templates.json'
 import { currentTimeZone, type BotRule } from './api'
 

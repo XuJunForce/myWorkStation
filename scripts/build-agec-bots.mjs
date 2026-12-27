@@ -1,18 +1,18 @@
-// Build Orca's browser and headless host together. Only the disposable copy in .tools is patched.
+// Build the agec browser and headless host together. Only the disposable copy in .tools is patched.
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { installIntegration } from '../integrations/orca-bots/install.mjs'
+import { installIntegration } from '../integrations/agec-bots/install.mjs'
 
 const project = resolve(import.meta.dirname, '..')
 const revision = '2d453896686ed0827213756f6a9d89f286877d68'
-const overlays = join(project, 'integrations', 'orca-bots')
-const cache = resolve(process.env.MWS_ORCA_BUILD_CACHE || join(project, '.tools'))
+const overlays = join(project, 'integrations', 'agec-bots')
+const cache = resolve(process.env.MWS_AGEC_BUILD_CACHE || process.env.MWS_ORCA_BUILD_CACHE || join(project, '.tools'))
 const source = join(cache, 'orca-bots-' + revision.slice(0, 8))
 const target = join(cache, 'bots')
-const origin = resolve(process.env.MWS_ORCA_SOURCE || join(project, '..', 'orca'))
+const origin = resolve(process.env.MWS_AGEC_SOURCE || process.env.MWS_ORCA_SOURCE || join(project, '..', 'orca'))
 const buildEnv = { ...process.env, CI: '1', HUSKY: '0', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' }
 
 function digest(files) {
@@ -38,7 +38,7 @@ function extract() {
   // Using the commit keeps builds independent from local uncommitted edits or branch switches.
   let git = origin
   if (!hasRevision(git)) {
-    if (process.env.MWS_ORCA_SOURCE) throw new Error('指定的 Orca 仓库缺少源码版本 ' + revision)
+    if (process.env.MWS_AGEC_SOURCE || process.env.MWS_ORCA_SOURCE) throw new Error('指定的 agec 上游仓库缺少源码版本 ' + revision)
     git = join(cache, 'orca-bots.git')
     if (!existsSync(git)) run('git', ['init', '--bare', git], cache)
     if (!hasRevision(git)) {
@@ -60,15 +60,16 @@ const names = readdirSync(overlays)
   .sort()
 const version = digest([fileURLToPath(import.meta.url), ...names.map((name) => join(overlays, name))])
 const release = join(target, version)
-function exists(root) {
+function exists(root, packaged = true) {
+  const host = packaged ? 'agec' : 'orcad'
   try {
-    const node = readFileSync(join(root, 'orcad/.runtime-node'), 'utf8').trim()
+    const node = readFileSync(join(root, host, '.runtime-node'), 'utf8').trim()
     if (!/^[a-f0-9]{64}$/.test(node)) return false
     const index = readFileSync(join(root, 'web/web-index.html'), 'utf8')
     const assets = [...index.matchAll(/(?:href|src)="\.\/(assets\/[^"]+)"/g)].map((m) => 'web/' + m[1])
     return (
       assets.length > 0 &&
-      ['orcad/orcad.js', 'orcad/orcad-server.js', 'runtimes/node-' + node + '/bin/node', ...assets].every((file) =>
+      [packaged ? 'agec/agecd.js' : 'orcad/orcad.js', host + '/orcad-server.js', 'runtimes/node-' + node + '/bin/node', ...assets].every((file) =>
         existsSync(join(root, file))
       )
     )
@@ -79,7 +80,7 @@ function exists(root) {
 
 function build() {
   if (exists(release)) return
-  console.log('正在构建 Orca Bots ' + revision.slice(0, 8))
+  console.log('正在构建 agec Bots ' + revision.slice(0, 8))
   mkdirSync(cache, { recursive: true })
   const environment = join(source, '.mws-installed')
   const install =
@@ -114,17 +115,19 @@ function build() {
   }
   run('pnpm', ['run', 'build:web'])
   const out = join(source, 'out')
-  if (!exists(out)) throw new Error('Orca Bots 构建输出不完整')
+  if (!exists(out, false)) throw new Error('agec Bots 构建输出不完整')
   // Never replace assets or workers serving a running application.
   const stage = join(target, '.stage-' + process.pid)
   mkdirSync(stage, { recursive: true })
   try {
     for (const dir of ['web', 'orcad', 'runtimes']) {
-      cpSync(join(out, dir), join(stage, dir), { recursive: true, verbatimSymlinks: true })
+      cpSync(join(out, dir), join(stage, dir === 'orcad' ? 'agec' : dir), { recursive: true, verbatimSymlinks: true })
     }
-    // orcad's workers and launcher are CommonJS, even inside our ESM package.
+    // The upstream bootstrap resolves its verified siblings via realpath().
+    symlinkSync('orcad.js', join(stage, 'agec/agecd.js'))
+    // The host's workers and launcher are CommonJS, even inside our ESM package.
     writeFileSync(join(stage, 'package.json'), JSON.stringify({ private: true, type: 'commonjs' }))
-    cpSync(join(source, 'LICENSE'), join(stage, 'Orca-LICENSE.txt'))
+    cpSync(join(source, 'LICENSE'), join(stage, 'upstream-LICENSE.txt'))
     writeFileSync(join(stage, 'source.json'), JSON.stringify({ revision, version }) + '\n')
     if (existsSync(release) && !exists(release)) renameSync(release, release + '.incomplete-' + Date.now())
     renameSync(stage, release)
@@ -150,4 +153,4 @@ if (!existsSync(current) || readFileSync(current, 'utf8').trim() !== version) {
   writeFileSync(marker, version + '\n')
   renameSync(marker, current)
 }
-console.log('Orca Bots ' + version + ' 已就绪')
+console.log('agec Bots ' + version + ' 已就绪')
