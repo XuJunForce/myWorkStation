@@ -1,0 +1,33 @@
+[Unit]
+Description=Workstation Web Push companion
+Requires=mws-push.socket
+After=mws-push.socket
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/mws-push/service.env
+Environment=GOMEMLIMIT=32MiB GOMAXPROCS=2
+ExecStart=/usr/local/lib/mws-push/mws-push
+Restart=on-failure
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+MemoryDenyWriteExecute=yes
+MemoryMax=64M
+TasksMax=32
+LimitCORE=0

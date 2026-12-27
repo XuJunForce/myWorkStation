@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 
 test('column gaps snap live, cancel without saving, then commit and undo the adjacent widths',async({page,request},testInfo)=>{
- await page.goto('/')
+ await page.goto('/writing')
  const imported='<title>三栏拖宽</title><grid><column width-ratio="0.3"><p>第一栏</p></column><column width-ratio="0.3"><p>第二栏</p></column><column width-ratio="0.4"><p>第三栏</p></column></grid>'
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'三栏.xml',mimeType:'application/xml',buffer:Buffer.from(imported)})
  const shell=page.locator('.writing-area .columns-shell'),separator=shell.getByRole('separator',{name:'调整第 1 和 2 栏宽度'}),cols=shell.locator('.column-block')
@@ -38,7 +38,7 @@ test('column gaps snap live, cancel without saving, then commit and undo the adj
 })
 
 test('a column can be inserted after a gap and deleting the empty last block unwraps a one-column grid',async({page})=>{
- await page.goto('/')
+ await page.goto('/writing')
  const imported='<title>增删分栏</title><grid><column width-ratio="0.5"><p>原左栏</p></column><column width-ratio="0.5"><p>原右栏</p></column></grid>'
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'两栏.xml',mimeType:'application/xml',buffer:Buffer.from(imported)})
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),shell=body.locator('.columns-shell'),cols=shell.locator('.column-block')

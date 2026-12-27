@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('capture full dark mode add & edit modals', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-  await page.getByRole('tab', { name: '数据监控', exact: true }).click()
+  await page.getByRole('link', { name: '数据监控', exact: true }).click()
 
   // 1. Add Widget Modal (Top)
   await page.getByRole('button', { name: '新增监控项', exact: true }).click()

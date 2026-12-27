@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {ArrowUpRight} from 'lucide-react'
 import {KnowledgeSettings} from './KnowledgeSettings'
-import type {WorkspaceMode} from './ActivityBar'
+import type {WorkspaceMode} from './Workbench'
 import type {MonitorSettings} from './MonitorView'
 
 export function WorkspaceSettings({page,monitorSettings,onSaveMonitorSettings,onOpenWorkspace}:{page:string;monitorSettings:MonitorSettings|undefined;onSaveMonitorSettings:(patch:{refreshSeconds?:number;deepseekApiKey?:string})=>Promise<void>;onOpenWorkspace:(mode:WorkspaceMode)=>void}){

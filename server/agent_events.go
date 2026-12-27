@@ -24,11 +24,11 @@ func (h *AgentHub) publishAgentEventsLocked(m AgentMessage) {
 	if thread == "" {
 		thread = m.ID
 	}
-	if h.threadPausedLocked(thread) {
+	if h.turnPausedLocked(thread, m.TaskID, m.ID) {
 		return
 	}
 	for _, ag := range h.ws.Agents {
-		if ag.ID != m.Author && h.canReceiveLocked(ag.ID, m.Channel) {
+		if ag.ID != m.Author && h.receivesMessageLocked(ag.ID, m) && h.subscribedLocked(ag.ID, m) {
 			h.ws.AgentEvents = append(h.ws.AgentEvents, AgentEvent{ID: id(), Agent: ag.ID, Channel: m.Channel, Thread: thread, MessageID: m.ID, Created: now()})
 		}
 	}
@@ -90,8 +90,10 @@ func (a *App) agentsEventInbox(w http.ResponseWriter, r *http.Request) {
 	aid := h.ws.Agents[ai].ID
 	events := []AgentEvent{}
 	for _, e := range h.ws.AgentEvents {
-		if e.Agent == aid && !e.Read && h.canReceiveLocked(aid, e.Channel) {
-			events = append(events, e)
+		if e.Agent == aid && !e.Read {
+			if m := h.message(e.MessageID); m != nil && m.Recalled == "" && h.receivesMessageLocked(aid, *m) && h.subscribedLocked(aid, *m) {
+				events = append(events, e)
+			}
 		}
 	}
 	if r.Method == "GET" {
@@ -105,7 +107,7 @@ func (a *App) agentsEventInbox(w http.ResponseWriter, r *http.Request) {
 	defer finish()
 	if len(events) > 0 {
 		e := events[0]
-		if !h.enqueueLocked(agentJob{agent: aid, channel: e.Channel, thread: e.Thread, trigger: e.MessageID, request: "检查收件箱里与本频道有关的消息。仅在与你职责有关或有人请求帮助时参与；无须回应输出 SILENT: true。需要接管时先 TAKEOVER，不要擅自执行他人的任务。"}) {
+		if !h.enqueueLocked(agentJob{agent: aid, channel: e.Channel, thread: e.Thread, trigger: e.MessageID, replyOnly: h.isOneTimeLocked(aid, e.MessageID), request: "检查收件箱里与本频道有关的消息。仅在与你职责有关或有人请求帮助时参与；无须回应输出 SILENT: true。需要接管时先 TAKEOVER，不要擅自执行他人的任务。"}) {
 			fail(w, 409, "Agent 无法执行或队列已满")
 			return
 		}

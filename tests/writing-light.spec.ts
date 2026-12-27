@@ -1,0 +1,137 @@
+import {expect,test,type Page,type APIRequestContext,type Locator} from '@playwright/test'
+
+const button=(page:Page|Locator,name:string)=>page.getByRole('button',{name,exact:true})
+const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]})
+const h=(level:number,text:string)=>({...p(text),type:'heading',attrs:{level}})
+const white='rgb(255, 255, 255)',ink='rgb(31, 35, 41)',secondary='rgb(100, 106, 115)',blue='rgb(51, 112, 255)'
+const view=(page:Page)=>page.getByRole('textbox',{name:'文档正文',exact:true})
+const height=async(node:Locator)=>(await node.boundingBox())!.height
+
+test.beforeEach(async({page})=>{
+ await page.addInitScript(()=>{
+  if(!localStorage.getItem('mws-preferences'))localStorage.setItem('mws-preferences',JSON.stringify({appearance:'light',theme:'feishu',motion:'low',uiSize:'standard'}))
+ })
+})
+async function open(page:Page,request:APIRequestContext,blocks:object[],title='浅色文档'){
+ const r=await request.post('/api/items',{data:{kind:'note',title,parent:'',content:{type:'doc',content:blocks},catalogueOpen:true}})
+ expect(r.ok()).toBeTruthy()
+ const doc=await r.json()
+ await page.goto('/writing/articles/'+doc.id)
+ await expect(view(page)).toBeVisible()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','light')
+ return doc
+}
+
+test('empty light document uses the measured title, author, prompt and five-card template layout',async({page,request})=>{
+ await page.setViewportSize({width:1280,height:720})
+ await open(page,request,[{type:'paragraph'}],'')
+ const top=page.locator('.writing-topbar')
+ await expect(top).toHaveCSS('background-color',white)
+ expect(await height(top)).toBe(64)
+ const mode=button(top,'文档模式')
+ await expect(mode).toHaveCSS('color','rgb(43, 47, 54)')
+ expect(await mode.boundingBox()).toMatchObject({y:16,height:32,width:84})
+ await expect(page.locator('.writing-last-modified')).toBeVisible()
+ const title=page.locator('.doc-title'),meta=page.locator('.writing-doc-meta')
+ await expect(title).toHaveCSS('font-size','34px')
+ await expect(title).toHaveCSS('line-height','55.25px')
+ await expect(title).toHaveCSS('font-weight','500')
+ await expect(title).toHaveCSS('color',ink)
+ await expect(meta).toHaveCSS('font-size','14px')
+ await expect(meta).toHaveCSS('color',secondary)
+ await expect(meta).toHaveCSS('line-height','22px')
+ await expect(view(page)).toHaveCSS('font-size','16px')
+ await expect(view(page)).toHaveCSS('line-height','26px')
+ await button(top,'切换侧栏').click()
+ await expect.poll(async()=>(await title.boundingBox())!.width).toBe(820)
+ expect((await title.boundingBox())!.y).toBe(112)
+ expect(await meta.boundingBox()).toMatchObject({y:179,height:26})
+ expect((await view(page).boundingBox())!.y).toBe(235)
+ expect(await page.locator('.writing-template-header label').boundingBox()).toMatchObject({y:460,width:240,height:32})
+ const cards=page.locator('.writing-template-options > button')
+ await expect(cards).toHaveCount(5)
+ expect(await cards.first().boundingBox()).toMatchObject({y:512,width:148,height:160})
+ expect((await cards.nth(1).boundingBox())!.x-(await cards.first().boundingBox())!.x).toBe(168)
+ await expect(cards.first()).toHaveCSS('border-radius','8px')
+ await expect(cards.first().locator('.writing-template-name')).toHaveCSS('font-weight','500')
+ await view(page).focus()
+ await page.keyboard.type('/')
+ await expect(page.locator('.slash-menu')).toHaveCSS('background-color',white)
+})
+
+test('light document and presentation share Feishu rich text without changing manual numbers or source content',async({page,request})=>{
+ const color={type:'sourceTextColor',attrs:{color:'green',highlight:'light-green'}}
+ const cell=(type:string)=>({type,content:[p('数据')]})
+ const doc=await open(page,request,[h(1,'1. 手动编号'),h(2,'子标题'),p('2. 手动列表'),
+  {type:'orderedList',attrs:{start:7},content:[{type:'listItem',content:[p('有序')]}]},
+  {type:'bulletList',content:[{type:'listItem',content:[p('无序')]}]},
+  {type:'paragraph',content:[{type:'text',text:'｜ 现有问题',marks:[color,{type:'bold'}]}]},
+  {type:'blockquote',content:[p('引用内容')]},
+  {type:'table',content:[{type:'tableRow',content:[cell('tableHeader'),cell('tableCell')]}]},p('结尾')])
+ const check=async(body:Locator)=>{
+  await expect(body.locator('h1')).toHaveText('1. 手动编号')
+  await expect(body.locator('h1')).toHaveCSS('color',ink)
+  await expect(body.locator('h2')).toHaveCSS('font-size','22px')
+  await expect(body.locator('ol')).toHaveAttribute('start','7')
+  await expect(body.getByText('2. 手动列表')).toHaveCSS('color',ink)
+  expect(await body.locator('li').evaluateAll(items=>items.map(li=>getComputedStyle(li,'::marker').color))).toEqual([blue,blue])
+  const green=body.locator('[data-text-color=green]')
+  await expect(green).toHaveCSS('color','rgb(46, 161, 33)')
+  await expect(green).toHaveCSS('background-color','rgba(183, 237, 177, 0.8)')
+  await expect(body.locator('blockquote')).toHaveCSS('color',secondary)
+  await expect(body.locator('th')).toHaveCSS('background-color','rgb(245, 246, 247)')
+  await expect(body.locator('td')).toHaveCSS('background-color',white)
+ }
+ await check(view(page))
+ await button(page,'文档更多').click()
+ await expect(page.locator('.document-menu-source')).toHaveCSS('background-color',white)
+ const present=button(page.locator('.document-menu-source'),'演示模式')
+ expect(await height(present)).toBe(32)
+ await present.click()
+ await check(page.getByRole('dialog',{name:'演示模式'}).locator('.writing-area'))
+ await page.keyboard.press('Escape')
+ await button(page,'切换深色模式').click()
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+ await expect(view(page).locator('h1')).toHaveCSS('color','rgb(224, 224, 224)')
+ await expect(page.locator('.writing-last-modified')).toHaveCount(0)
+ await button(page,'切换深色模式').click()
+ await check(view(page))
+ const current=await (await request.get('/api/items/'+doc.id)).json()
+ expect(current.revision).toBe(doc.revision)
+ expect(current.content).toEqual(doc.content)
+})
+
+test('light workspace, directory, selection tools, mode menu and compact header stay on the writing palette',async({page,request})=>{
+ await page.setViewportSize({width:1640,height:870})
+ await open(page,request,[h(1,'章节一'),p('选中这部分'),h(2,'小标题'),...Array.from({length:45},(_,i)=>p('段落 '+i))])
+ await expect(page.locator('.sidebar')).toHaveCSS('background-color','rgb(245, 246, 247)')
+ await expect(page.locator('.document-scroll')).toHaveCSS('background-color',white)
+ await button(page,'文档模式').click()
+ await expect(page.locator('.mode-menu')).toHaveCSS('background-color',white)
+ const choices=page.locator('.mode-menu button')
+ await expect(choices).toHaveText(['编辑可编辑文档','修订提出修改建议','阅读仅查看或评论文档'])
+ await expect(choices.first()).toHaveCSS('height','50px')
+ await expect(choices.first().locator('span')).toHaveCSS('font-size','14px')
+ await expect(choices.first().locator('small')).toHaveCSS('font-size','12px')
+ await page.keyboard.press('Escape')
+ const body=view(page)
+ await body.locator('p').first().click()
+ await body.locator('p').first().selectText()
+ const bar=page.getByRole('toolbar',{name:'格式工具栏'})
+ await expect(bar).toHaveCSS('background-color',white)
+ await expect(button(bar,'评论')).toBeVisible()
+ await page.keyboard.press('ArrowRight')
+ await page.locator('.catalogue-heading').getByText('小标题',{exact:true}).first().click()
+ await expect(page.locator('.catalogue-row.current .catalogue-heading')).toHaveCSS('color','rgb(20, 86, 240)')
+ for(const width of [760,390,320]){
+  await page.setViewportSize({width,height:812})
+  await expect(page.locator('.writing-last-modified')).not.toBeVisible()
+  for(const name of ['文档模式','文档评论','文档更多'])await expect(button(page,name)).toBeInViewport({ratio:1})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
+ }
+ await page.setViewportSize({width:1500,height:900})
+ await page.goto('/writing')
+ await expect(page.locator('.native-home')).toBeVisible()
+ await expect(page.locator('.native-home')).toHaveCSS('color',ink)
+ await expect(page.locator('.sidebar')).toHaveCSS('background-color','rgb(245, 246, 247)')
+})

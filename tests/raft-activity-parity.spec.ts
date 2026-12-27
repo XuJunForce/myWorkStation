@@ -20,7 +20,8 @@ test('1:1 Raft Activity View Parity', async ({ page }) => {
 
   // Header titles
   await expect(sidebar.locator('.raft-activity-header-titles h2')).toHaveText('动态')
-  await expect(sidebar.locator('.raft-activity-header-titles p')).toContainText('条进行中')
+  await expect(sidebar.getByRole('button',{name:/跳转到下一条未读动态/})).toContainText('条未读')
+  await expect(sidebar.getByRole('button',{name:'全部已读',exact:true})).toBeVisible()
 
   // Filter button & dropdown menu
   const filterBtn = page.getByTestId('activity-filter-trigger')
@@ -53,15 +54,23 @@ test('1:1 Raft Activity View Parity', async ({ page }) => {
   const doneBtn = inboxItems.first().locator('.raft-inbox-done-btn')
   await expect(doneBtn).toBeAttached()
 
-  // 4. Column 3 (Main content surface): Selected conversation is rendered
+  // Opening the hub does not mark the first conversation read.
+  await expect(page.getByText('没有打开的对话')).toBeVisible()
+  const general = sidebar.getByTestId('activity-item-general')
+  await general.locator('.rc-activity-open').click()
+  await expect(page).toHaveURL(/\/agents\/activity\?open=channel%3Ageneral/)
+  await expect(general).toHaveAttribute('data-active', 'true')
   const mainPaper = page.locator('.aw-main.raft-paper')
   await expect(mainPaper).toBeVisible()
   await expect(mainPaper.locator('.aw-channel-head')).toBeVisible()
-  await expect(mainPaper.locator('.raft-subtabs')).toBeVisible()
+  await expect(mainPaper.getByRole('button', { name: '频道任务看板' })).toBeVisible()
+  await expect(mainPaper.getByRole('button', { name: '频道文件与 Artifacts' })).toBeVisible()
   await expect(mainPaper.locator('[data-testid="composer-textarea"]')).toBeVisible()
 
   // 5. Deep link with open and msg params
-  await page.goto('/agents/activity?open=channel%3Ageneral&msg=fixture-message')
+  const first = await mainPaper.locator('[data-msg-id]').first().getAttribute('data-msg-id')
+  await page.goto('/agents/activity?open=channel%3Ageneral&msg=' + first)
+  await expect(mainPaper.locator('[data-msg-id="'+first+'"]')).toBeVisible()
   await expect(page.locator('.raft-shell')).toBeVisible()
   await expect(sidebar).toBeVisible()
   await expect(mainPaper).toBeVisible()
@@ -86,13 +95,23 @@ for (const appearance of ['light', 'dark'] as const) {
       },
     ]
     await page.route('**/api/agents/sync?**', route => fulfillAgentSync(route, snapshot))
+    // This test supplies synthetic message IDs to sync. Persist the corresponding
+    // activity mutations on that same fixture instead of the unrelated server.
+    await page.route('**/api/agents/activity', async route=>{
+      const {action,id,message,created}=route.request().postDataJSON()
+      expect(id).toBe('general')
+      expect(message).toBe('activity-resize-message')
+      expect(['done','restore']).toContain(action)
+      snapshot.workspace.activityDone=action==='done'?{[id]:message+'/'+created}:{}
+      await route.fulfill({json:{ok:true}})
+    })
     await page.goto('/agents/activity?open=channel%3Ageneral')
 
     const sidebar = page.getByTestId('activity-sidebar')
     const handle = sidebar.getByRole('separator', { name: '调整列表宽度' })
     const conversation = page.locator('.aw-main.raft-paper')
     const message = conversation.locator('.raft-msg-row').filter({ hasText: '分栏宽度回归' })
-    const reply = message.locator('.raft-thread-preview-box')
+    const reply = message.getByRole('button', { name: '1 条回复' })
     const composer = conversation.getByTestId('composer-textarea')
     const checkColumns = async () => {
       const list = (await sidebar.boundingBox())!
@@ -107,7 +126,11 @@ for (const appearance of ['light', 'dark'] as const) {
       return { list, pane }
     }
 
-    await expect(reply.getByRole('cell', { name: '独立显示' })).toBeVisible()
+    await expect(reply).toContainText('独立显示')
+    await reply.click()
+    const discussion = page.getByRole('complementary', { name: '线程', exact: true })
+    await expect(discussion.getByRole('cell', { name: '独立显示' })).toBeVisible()
+    await discussion.getByRole('button', { name: '关闭线程' }).click()
     const initial = await checkColumns()
     const divider = (await handle.boundingBox())!
     const x = divider.x + divider.width / 2
@@ -124,26 +147,29 @@ for (const appearance of ['light', 'dark'] as const) {
     await page.reload()
     await expect(handle).toHaveAttribute('aria-valuenow', '500')
     await expect(message).toBeVisible()
-    await page.setViewportSize({ width: 600, height: 860 })
+    await page.setViewportSize({ width: 820, height: 860 })
     await expect.poll(async () => Number(await handle.getAttribute('aria-valuenow'))).toBeLessThan(380)
     const narrow = await checkColumns()
     await page.setViewportSize({ width: 1440, height: 1000 })
     await expect(handle).toHaveAttribute('aria-valuenow', '500')
 
-    await page.setViewportSize({ width: 600, height: 860 })
+    await page.setViewportSize({ width: 820, height: 860 })
     await expect(handle).toHaveAttribute('aria-valuenow', String(narrow.list.width))
     await handle.press('ArrowLeft')
     await expect(handle).toHaveAttribute('aria-valuenow', String(narrow.list.width - 20))
     expect((await checkColumns()).pane.width).toBe(narrow.pane.width + 20)
 
     await page.setViewportSize({ width: 420, height: 860 })
-    await expect.poll(async () => Number(await handle.getAttribute('aria-valuenow'))).toBeLessThan(180)
-    const compact = await checkColumns()
+    await expect(sidebar).toBeHidden()
+    await expect(conversation).toBeVisible()
+    await conversation.getByRole('button', { name: '返回动态' }).click()
+    await expect(sidebar).toBeVisible()
+    await expect(conversation).toBeHidden()
     await sidebar.getByTestId('activity-filter-trigger').click()
     const menu = sidebar.getByTestId('activity-filter-menu')
     await expect(menu).toBeVisible()
     const menuBox = (await menu.boundingBox())!
-    expect(menuBox.x + menuBox.width).toBeLessThan(compact.pane.x)
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(page.viewportSize()!.width)
 
     await menu.getByText('全部', { exact: true }).click()
     await page.mouse.move(0, 0)
@@ -159,13 +185,15 @@ for (const appearance of ['light', 'dark'] as const) {
     await expect(done).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     const itemBox = (await activity.boundingBox())!
     const doneBox = (await done.boundingBox())!
-    const previewBox = (await activity.locator('[data-slot="inbox-item-body"]').boundingBox())!
-    expect(doneBox.y + doneBox.height / 2).toBeCloseTo(itemBox.y + itemBox.height / 2, 1)
-    expect(doneBox.x).toBeGreaterThan(previewBox.x + previewBox.width)
+    const line = (await activity.locator('.rc-activity-line').boundingBox())!
+    expect(doneBox.x + doneBox.width).toBeLessThanOrEqual(itemBox.x + itemBox.width)
+    expect(Math.abs(doneBox.y + doneBox.height / 2 - line.y - line.height / 2)).toBeLessThan(6)
 
     await page.mouse.move(0, 0)
     await expect(timestamp).toBeVisible()
     await sidebar.getByTestId('activity-filter-trigger').focus()
+    await page.keyboard.press('Tab')
+    await expect(activity.locator('.rc-activity-open')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(done).toBeFocused()
     await expect(timestamp).toBeHidden()
@@ -173,5 +201,45 @@ for (const appearance of ['light', 'dark'] as const) {
     await expect(done).toHaveCSS('outline-style', 'solid')
     await done.press('Enter')
     await expect(activity).toHaveCount(0)
+    await sidebar.getByTestId('activity-filter-trigger').click()
+    await sidebar.getByRole('menuitemradio', { name: '已完成' }).click()
+    await activity.hover()
+    await activity.getByRole('button', { name: /恢复/ }).click()
+    await expect(activity).toHaveCount(0)
+    await sidebar.getByTestId('activity-filter-trigger').click()
+    await sidebar.getByRole('menuitemradio', { name: '全部' }).click()
+    await expect(activity).toBeVisible()
   })
 }
+
+test('a filtered activity opens the matching message and can be restored from the URL', async ({page}) => {
+  const snapshot = await (await page.request.get('/api/agents')).json()
+  const base = { channel: 'general', author: 'user', kind: 'message', created: new Date().toISOString() }
+  snapshot.workspace.messages = [
+    { ...base, id: 'earlier-saved', content: '已保存的旧消息', saved: true },
+    { ...base, id: 'later', content: '最近的消息' },
+  ]
+  await page.route('**/api/agents/sync?**', route => fulfillAgentSync(route, snapshot))
+  await page.goto('/agents/activity')
+  const sidebar = page.getByTestId('activity-sidebar')
+  const item = sidebar.getByTestId('activity-item-general')
+  const trigger = sidebar.getByTestId('activity-filter-trigger')
+  await expect(item).toContainText('最近的消息')
+  await trigger.press('ArrowDown')
+  await expect(sidebar.getByRole('menuitemradio').first()).toBeFocused()
+  await sidebar.getByRole('menuitemradio',{name:'已保存'}).click()
+  await expect(item).toContainText('已保存的旧消息')
+  await item.locator('.rc-activity-open').click()
+  await expect(page).toHaveURL(/open=channel%3Ageneral&filter=saved&msg=earlier-saved/)
+  const hit = page.locator('[data-msg-id="earlier-saved"]')
+  await expect(hit).toHaveClass(/raft-msg-highlight/)
+  await page.reload()
+  await expect(hit).toHaveClass(/raft-msg-highlight/)
+  await expect(trigger).toContainText('已保存')
+  await trigger.click()
+  await sidebar.getByRole('menuitemradio',{name:'全部'}).click()
+  await expect(item).toContainText('最近的消息')
+  await page.goBack()
+  await expect(item).toContainText('已保存的旧消息')
+  await expect(trigger).toContainText('已保存')
+})

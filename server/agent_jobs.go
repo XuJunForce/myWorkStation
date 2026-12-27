@@ -4,24 +4,26 @@ package main
 // already running at a crash is never replayed automatically: its external side
 // effects cannot in general be rolled back or deduplicated by this server.
 type AgentQueuedJob struct {
-	ID         string `json:"id"`
-	Agent      string `json:"agent"`
-	Channel    string `json:"channel"`
-	Thread     string `json:"thread"`
-	TaskID     string `json:"taskId,omitempty"`
-	Trigger    string `json:"trigger,omitempty"`
-	Request    string `json:"request"`
-	Hops       int    `json:"hops"`
-	Revision   uint64 `json:"revision"`
-	Generation uint64 `json:"generation"`
-	Started    bool   `json:"started"`
-	QueuedAt   string `json:"queuedAt,omitempty"`
-	StartedAt  string `json:"startedAt,omitempty"`
-	ReplyOnly  bool   `json:"replyOnly,omitempty"`
+	Restricted  bool   `json:"restricted,omitempty"`
+	ContextTask string `json:"contextTask,omitempty"`
+	ID          string `json:"id"`
+	Agent       string `json:"agent"`
+	Channel     string `json:"channel"`
+	Thread      string `json:"thread"`
+	TaskID      string `json:"taskId,omitempty"`
+	Trigger     string `json:"trigger,omitempty"`
+	Request     string `json:"request"`
+	Hops        int    `json:"hops"`
+	Revision    uint64 `json:"revision"`
+	Generation  uint64 `json:"generation"`
+	Started     bool   `json:"started"`
+	QueuedAt    string `json:"queuedAt,omitempty"`
+	StartedAt   string `json:"startedAt,omitempty"`
+	ReplyOnly   bool   `json:"replyOnly,omitempty"`
 }
 
 func queuedJob(j agentJob) AgentQueuedJob {
-	return AgentQueuedJob{ID: j.id, Agent: j.agent, Channel: j.channel, Thread: j.thread, TaskID: j.taskID, Trigger: j.trigger, Request: j.request, Hops: j.hops, Revision: j.revision, Generation: j.generation, QueuedAt: j.queuedAt, ReplyOnly: j.replyOnly}
+	return AgentQueuedJob{Restricted: j.restricted, ContextTask: j.contextTask, ID: j.id, Agent: j.agent, Channel: j.channel, Thread: j.thread, TaskID: j.taskID, Trigger: j.trigger, Request: j.request, Hops: j.hops, Revision: j.revision, Generation: j.generation, QueuedAt: j.queuedAt, ReplyOnly: j.replyOnly}
 }
 
 func (h *AgentHub) queuedJobIdx(jid string) int {
@@ -61,7 +63,7 @@ func (h *AgentHub) recoverJobs() {
 	for _, job := range jobs {
 		h.removeQueuedJobLocked(job.ID)
 		ai := h.agentIdx(job.Agent)
-		if ai < 0 || h.ws.Agents[ai].Generation != job.Generation || !h.canReceiveLocked(job.Agent, job.Channel) {
+		if ai < 0 || h.ws.Agents[ai].Generation != job.Generation || !h.canStartLocked(job.Agent, job.Channel, job.Trigger, job.ReplyOnly) {
 			continue
 		}
 		if job.TaskID != "" {
@@ -84,7 +86,7 @@ func (h *AgentHub) recoverJobs() {
 			h.traceLocked(AgentTrace{TaskID: job.TaskID, Channel: job.Channel, Actor: job.Agent, Action: "interrupted", Reason: "服务重启，正在执行的工作不自动重放"})
 			continue
 		}
-		h.enqueueLocked(agentJob{agent: job.Agent, channel: job.Channel, thread: job.Thread, taskID: job.TaskID, trigger: job.Trigger, request: job.Request, hops: job.Hops, queuedAt: job.QueuedAt, replyOnly: job.ReplyOnly})
+		h.enqueueLocked(agentJob{restricted: job.Restricted, contextTask: job.ContextTask, agent: job.Agent, channel: job.Channel, thread: job.Thread, taskID: job.TaskID, trigger: job.Trigger, request: job.Request, hops: job.Hops, queuedAt: job.QueuedAt, replyOnly: job.ReplyOnly})
 	}
 	// Also repair older workspaces which had running tasks but no durable jobs.
 	for i := range h.ws.Tasks {

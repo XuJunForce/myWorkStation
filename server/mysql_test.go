@@ -12,9 +12,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "--mws-managed-service" {
-		os.Exit(runManagedService(os.Args[2:]))
-	}
+	runManagedMode()
 	os.Exit(m.Run())
 }
 
@@ -90,6 +88,12 @@ func TestWorkspaceMySQL(t *testing.T) {
 		if err = h.persistLocked(); err != nil {
 			t.Fatal(err)
 		}
+		botCall(t, a, "POST", "", map[string]any{"name": "Scout", "runtime": "codex", "bot": botSeed{Memory: "仅供 Bots 使用"}}, 201)
+		a.bots.archive = []AgentMessage{{ID: "archived", Channel: "dm:scout", Content: "独立历史"}}
+		a.bots.archiveDirty = true
+		if err = a.bots.persistLocked(); err != nil {
+			t.Fatal(err)
+		}
 		if code, _ := call(t, a, "POST", "/api/monitor/widgets", map[string]any{"name": "sample", "value": 42}); code != 201 {
 			t.Fatal(code)
 		}
@@ -119,6 +123,9 @@ func TestWorkspaceMySQL(t *testing.T) {
 	if a.agents.ws.Humans[0].Name != "Updated" || len(a.agents.archive) != 1 || a.agents.archive[0].Content != "消息" {
 		t.Fatal("stale agent data")
 	}
+	if a.agents.agentIdx("scout") >= 0 || len(a.bots.ws.Agents) != 1 || a.bots.ws.Agents[0].MemoryMD != "仅供 Bots 使用" || len(a.bots.archive) != 1 || a.bots.archive[0].Content != "独立历史" {
+		t.Fatal("Bots and Agent history were not persisted independently")
+	}
 	views, err := a.monitor.loadViews()
 	if err != nil || len(views) != 1 || len(a.monitor.board.Widgets) != 1 {
 		t.Fatal("monitor data missing")
@@ -135,6 +142,10 @@ func TestWorkspaceMySQL(t *testing.T) {
 	}
 	if code, _ := call(t, a, "POST", "/api/monitor/widgets", map[string]any{"name": "unsaved"}); code != 500 || len(a.monitor.board.Widgets) != 1 {
 		t.Fatal("failed SQL write changed board")
+	}
+	botCall(t, a, "POST", "/actions", botChange{Action: "memory", Bot: "scout", Value: "不可保存"}, 500)
+	if a.bots.ws.Agents[0].MemoryMD != "仅供 Bots 使用" || a.bots.ws.Bots.Profiles["scout"].CanUndo {
+		t.Fatal("failed SQL write changed bot memory")
 	}
 
 }

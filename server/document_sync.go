@@ -47,7 +47,7 @@ func (a *App) applyDocumentOperation(w http.ResponseWriter, idx int, fields map[
 	// Include values omitted from Item's JSON so browser and server compare
 	// default preferences and cleared icons consistently.
 	current := map[string]any{
-		"title": head.Title, "text": head.Text, "icon": head.Icon, "cover": head.Cover,
+		"title": head.Title, "text": head.Text, "icon": head.Icon, "cover": nil,
 		"width": head.Width, "pinned": head.Pinned, "topPinned": head.TopPinned,
 		"reading": head.Reading, "catalogueOpen": head.CatalogueOpen, "refsHidden": head.RefsHidden,
 	}
@@ -71,6 +71,9 @@ func (a *App) applyDocumentOperation(w http.ResponseWriter, idx int, fields map[
 				_ = json.Unmarshal(head.Content, &value)
 			}
 		} else if field == "cover" {
+			// Decode into a nil interface. Keeping *Cover here makes the head
+			// a Go struct while the base and draft are JSON maps, so a
+			// replacement or removal would look like a concurrent change.
 			cover, _ := json.Marshal(head.Cover)
 			_ = json.Unmarshal(cover, &value)
 		}

@@ -1,0 +1,56 @@
+import {reviewStickers} from './reviewStickers'
+
+// Documents only store a key, never supplied SVG. Monochrome symbols use
+// a 24-unit square. The multicolour stickers carry their own paint layers.
+export const materials={
+  server:['系统','服务器','M4 3H20Q22 3 22 5V9Q22 11 20 11H4Q2 11 2 9V5Q2 3 4 3ZM4 13H20Q22 13 22 15V19Q22 21 20 21H4Q2 21 2 19V15Q2 13 4 13ZM6 7h.5M10 7h8M6 17h.5M10 17h8'],
+  storage:['系统','存储','M4 6C4 1 20 1 20 6S4 11 4 6V18C4 23 20 23 20 18V6M4 12C4 17 20 17 20 12'],
+  load:['系统','负载均衡','M9 2H15V8H9ZM2 16H8V22H2ZM16 16H22V22H16ZM12 8V12M5 16V12H19V16'],
+  security:['系统','安全防护','M12 2 21 5V11Q21 18 12 22Q3 18 3 11V5ZM8 11 11 14 16 9'],
+  router:['系统','网关','M3 13H21V21H3ZM6 17h.3M10 17h.3M14 17h4M12 13V9M9 7Q12 4 15 7M6 4Q12-1 18 4'],
+  terminal:['系统','终端','M4 3H20Q22 3 22 5V19Q22 21 20 21H4Q2 21 2 19V5Q2 3 4 3ZM6 8 10 12 6 16M12 16H18'],
+  api:['系统','接口','M8 6 2 12 8 18M16 6 22 12 16 18M14 3 10 21'],
+  cpu:['系统','算力','M5 5H19V19H5ZM9 9H15V15H9ZM9 2V5M15 2V5M9 19V22M15 19V22M2 9H5M2 15H5M19 9H22M19 15H22'],
+  bot:['系统','智能助手','M5 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18V9Q3 7 5 7ZM9 3H12V7M8 12V13M16 12V13M10 16H14M1 12V15M23 12V15'],
+  web:['系统','网络','M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M2 12H22M12 2Q4 12 12 22Q20 12 12 2Z'],
+  person:['协作','用户','M7.5 7a4.5 4.5 0 1 1 9 0a4.5 4.5 0 1 1-9 0M3 21C3 11 21 11 21 21Z'],
+  people:['协作','团队','M4.5 7a4 4 0 1 1 8 0a4 4 0 1 1-8 0M1 20C1 11 16 11 16 20ZM16 3C21 4 21 10 16 11M17 14Q22 15 22 20H20'],
+  desktop:['协作','电脑','M4 3H20Q22 3 22 5V15Q22 17 20 17H4Q2 17 2 15V5Q2 3 4 3ZM8 21H16M12 17V21'],
+  phone:['协作','手机','M8 2H16Q18 2 18 4V20Q18 22 16 22H8Q6 22 6 20V4Q6 2 8 2ZM11 18H13M10 5H14'],
+  folder:['协作','文件夹','M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18ZM2 10H22'],
+  mail:['协作','邮件','M4 4H20Q22 4 22 6V18Q22 20 20 20H4Q2 20 2 18V6Q2 4 4 4ZM2 6 12 13 22 6'],
+  chat:['协作','即时消息','M7 3H17Q22 3 22 8V14Q22 18 17 18H10L4 22V17Q2 16 2 13V8Q2 3 7 3ZM7 9H17M7 13H13'],
+  calendar:['协作','日历','M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5ZM3 10H21M8 2V7M16 2V7M8 15 11 18 16 13'],
+  camera:['协作','视频会议','M4 5H13Q15 5 15 7V17Q15 19 13 19H4Q2 19 2 17V7Q2 5 4 5ZM15 10 22 6V18L15 14Z'],
+  share:['协作','分享','M2 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 19a3 3 0 1 0 6 0a3 3 0 1 0-6 0M8 11 15 7M8 13 15 17'],
+  graph:['业务','数据分析','M3 3V21H22M8 17V11M13 17V6M18 17V9'],
+  trend:['业务','增长','M2 18 9 11 13 15 22 5M15 5H22V12'],
+  goal:['业务','目标','M21 12A9 9 0 1 1 12 3M17 12A5 5 0 1 1 12 7M12 12 21 3M17 7H21L23 5H19V1L17 3Z'],
+  idea:['业务','创意','M9 17C9 14 5 13 5 9a7 7 0 1 1 14 0C19 13 15 14 15 17ZM10 21H14M12 17V11M9 9 12 12 15 9'],
+  flag:['业务','里程碑','M5 22V3C10 0 14 7 21 3V14C13 18 11 11 5 14'],
+  bag:['业务','项目','M4 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19V8Q2 6 4 6ZM8 6V3H16V6M2 11Q12 15 22 11M12 12V15'],
+  store:['业务','商城','M4 3H20L22 9Q22 15 17 11Q15 14 12 11Q9 14 7 11Q2 15 2 9ZM4 13V21H20V13M10 21V16H14V21M2 9H22'],
+  pack:['业务','交付','M12 2 22 7V17L12 22 2 17V7ZM2 7 12 12 22 7M12 12V22M7 5 17 10V14'],
+  clock:['业务','时间','M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 6V12L17 15'],
+  pin:['业务','位置','M12 22Q4 14 4 10a8 8 0 1 1 16 0Q20 14 12 22ZM9 10a3 3 0 1 0 6 0a3 3 0 1 0-6 0'],
+  photo:['界面','图片占位','M4 2H20Q22 2 22 4V20Q22 22 20 22H4Q2 22 2 20V4Q2 2 4 2ZM11 8a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M8 22l6-9q1-1.6 2 0l6 8'],
+  search:['界面','放大镜','M18.5 10.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0ZM16.3 16.3 22 22'],
+  smile:['界面','笑脸','M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0ZM6.5 10q1.5-3.5 3 0m5 0q1.5-3.5 3 0M8.5 16q3.5 3.5 7 0'],
+  mic:['界面','麦克风','M8.5 5.5a3.5 3.5 0 1 1 7 0V12a3.5 3.5 0 1 1-7 0ZM4.5 12a7.5 7.5 0 0 0 15 0M12 19.5V22'],
+  home:['界面','主页','M2 11Q2 10 3 9L11 2Q12 1 13 2L21 9Q22 10 22 11V20Q22 22 20 22H14V17a2 2 0 0 0-4 0V22H4Q2 22 2 20Z'],
+  profile:['界面','个人中心','M7 7a5 5 0 1 1 10 0a5 5 0 1 1-10 0M3 21V18C3 11 21 11 21 18V21Q21 22 20 22H4Q3 22 3 21Z'],
+  shift:['界面','大写键','M12 22V2M5 9L12 2L19 9'],
+  enter:['界面','回车键','M21 4V12H3M10 5L3 12L10 19'],
+  check:['界面','勾选','M2 12 9 19 22 5'],
+  chevron:['界面','展开箭头','M4 8 12 16 20 8'],
+  signal:['界面','信号','M3 18v3m6-8v8m6-14v14m6-19v19'],
+  battery:['界面','电量','M3 7H19V17H3ZM21 11v2M6 11v2m3-2v2m3-2v2m3-2v2'],
+  praise:['复盘贴纸','点赞',reviewStickers.praise],
+  muscle:['复盘贴纸','加油',reviewStickers.muscle],
+  inspiration:['复盘贴纸','灵感',reviewStickers.idea],
+  thinking:['复盘贴纸','思考',reviewStickers.thinking],
+} as const
+export type Material=keyof typeof materials
+export const materialKeys=Object.keys(materials) as Material[]
+export const isMaterial=(value:unknown):value is Material=>typeof value==='string'&&Object.hasOwn(materials,value)
+

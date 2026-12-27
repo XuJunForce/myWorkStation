@@ -1,3 +1,4 @@
+import {isDocumentSelectAll,isMacLineMovement} from './documentKeys'
 import {Extension} from '@tiptap/core'
 import {Fragment,Slice,type Node as PMNode} from '@tiptap/pm/model'
 import {Selection,SelectionRange,TextSelection,Plugin,PluginKey,type Transaction,type SelectionBookmark,type EditorState} from '@tiptap/pm/state'
@@ -80,8 +81,9 @@ export const SourceBlockSelection=Extension.create({name:'sourceBlockSelection',
  attributes:state=>({'data-source-selection':blockDecorationKey.getState(state)?.preview!=null||state.selection instanceof BlockSelection||state.selection instanceof CellContentSelection?'blocks':'text'}),
  handleDOMEvents:{keydown(view,event){
   if((event.target as HTMLElement).closest('input,textarea,select'))return false
-  const isKeyA=event.key.toLowerCase()==='a'||event.code==='KeyA';
-  if((event.metaKey||event.ctrlKey)&&!event.shiftKey&&!event.altKey&&isKeyA){
+  // Let the browser move by visual line, bypassing Tiptap's textblock shortcuts.
+  if(isMacLineMovement(event))return true
+  if(!event.isComposing&&isDocumentSelectAll(event)){
    view.dispatch(view.state.tr.setSelection(sourceSelectAll(view.state)).setMeta('addToHistory',false));
    event.preventDefault();
    return true;

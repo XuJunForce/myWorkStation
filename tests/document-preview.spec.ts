@@ -28,7 +28,7 @@ test('library thumbnails scale stored table tracks and retain nested content wit
   const created = await request.post('/api/items', {data: {kind: 'note', title, parent: '', text: 'Table preview', content}})
   expect(created.ok()).toBeTruthy()
   await page.addInitScript(() => localStorage.setItem('mws-preferences', JSON.stringify({appearance: 'dark', theme: 'feishu'})))
-  await page.goto('/')
+  await page.goto('/writing')
   const card = page.locator('.native-document-card').filter({has: page.locator('.native-preview-title', {hasText: title})})
   const table = card.locator('table')
   await expect(table.locator('tr')).toHaveCount(6)

@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test'
 
 test('monitor sources can be tested, collected, edited and report failures',async({page,request})=>{
  await page.goto('/')
- await page.getByRole('tab',{name:'数据监控',exact:true}).click()
+ await page.getByRole('link', { name: '数据监控', exact: true }).click()
  await page.getByRole('button',{name:'新增监控项',exact:true}).click()
  const form=page.locator('form.monitor-modal-form')
  await expect(form.getByLabel('获取方式')).toHaveValue('bash')
@@ -23,7 +23,7 @@ test('monitor sources can be tested, collected, edited and report failures',asyn
   return b.widgets.find((w:{id:string})=>w.id===widget.id).value
  }).toBe(37.25)
  await page.reload()
- await page.getByRole('tab',{name:'数据监控',exact:true}).click()
+ await expect(page.getByTestId('monitor-view')).toBeVisible()
  await page.getByRole('button',{name:'配置 命令实时监控测试',exact:true}).click()
  await expect(form.getByLabel('Bash 命令')).toHaveValue(widget.source.command)
  await form.getByLabel('获取方式').selectOption('http')
@@ -55,7 +55,7 @@ test('monitor sources can be tested, collected, edited and report failures',asyn
 
 test('sampling numbers stay empty while editing and validate on save or test',async({page,request})=>{
  await page.goto('/')
- await page.getByRole('tab',{name:'数据监控',exact:true}).click()
+ await page.getByRole('link', { name: '数据监控', exact: true }).click()
  await page.getByRole('button',{name:'新增监控项',exact:true}).click()
  const form=page.locator('form.monitor-modal-form')
  await form.getByLabel('自定义监控名称').fill('可清空采样参数测试')

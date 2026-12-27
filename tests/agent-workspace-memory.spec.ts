@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 test('Agent Workspace remembers last active channel when switching views and reloading', async ({ page }) => {
   await page.goto('/agents')
@@ -23,17 +26,17 @@ test('Agent Workspace remembers last active channel when switching views and rel
   const projectChannelNav = page.locator('.aw-nav.active')
   await expect(projectChannelNav).toContainText('示例项目')
 
-  // 3. Switch to another workspace mode (e.g. 写作空间) via ActivityBar
-  const writingTab = page.getByRole('tab', { name: '写作空间' })
-  await writingTab.click()
+  // 3. Switch to another workspace mode (e.g. 写作空间) via the workbench
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click()
+  await page.getByRole('link', { name: '写作空间', exact: true }).click()
 
   // Verify we are out of agents workspace
   await expect(page.locator('.raft-shell')).toHaveCount(0)
   await expect(page.locator('.app-mode-writing')).toBeVisible()
 
-  // 4. Switch back to 多 Agent workspace via ActivityBar
-  const agentTab = page.getByRole('tab', { name: '多 Agent' })
-  await agentTab.click()
+  // 4. Switch back to 多 Agent workspace via the workbench
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
 
   // Verify it restored to '示例项目' instead of defaulting back to '# all'
   await expect(page.locator('.raft-shell')).toBeVisible()

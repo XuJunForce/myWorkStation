@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test'
 test('callout palette edits independent colours, preserves content and survives reload and undo',async({page,request})=>{
  const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]})
  const item=await(await request.post('/api/items',{data:{kind:'note',title:'Callout design regression',parent:'',content:{type:'doc',content:[{type:'callout',content:[p('First line'),p('Second line')]},p('Outside')]}}})).json()
- await page.goto('/');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
+ await page.goto('/writing');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),callout=body.locator('.callout-block')
  await expect(callout).toHaveAttribute('data-callout-fill','light-orange');await expect(callout).toHaveCSS('border-top-style','none')
  await callout.locator('p').first().hover();await page.getByRole('button',{name:'高亮块配色',exact:true}).hover()
@@ -22,7 +22,7 @@ test('callout palette edits independent colours, preserves content and survives 
 })
 
 test('Quiet.md XML callout imports emoji, colours and multiple child blocks',async({page})=>{
- await page.goto('/');await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'高亮块设计.xml',mimeType:'application/xml',buffer:Buffer.from('<title>XML callout regression</title><callout emoji="🎯" background-color="rgb(217,245,214)" border-color="#8ee085" text-color="#334477"><h2>标题</h2><p>内容</p></callout>')})
+ await page.goto('/writing');await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'高亮块设计.xml',mimeType:'application/xml',buffer:Buffer.from('<title>XML callout regression</title><callout emoji="🎯" background-color="rgb(217,245,214)" border-color="#8ee085" text-color="#334477"><h2>标题</h2><p>内容</p></callout>')})
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),callout=body.locator('.callout-block')
  await expect(callout.locator('.callout-icon')).toHaveText('🎯');await expect(callout).toHaveAttribute('data-callout-fill','green');await expect(callout).toHaveAttribute('data-callout-border','green');await expect(callout).toHaveCSS('color','rgb(51, 68, 119)');await expect(callout.locator('h2')).toHaveText('标题');await expect(callout.locator('p')).toHaveText('内容')
 })
@@ -36,7 +36,7 @@ test('a callout in a wide table can be recolored and copied with its formatting 
  const callout={type:'callout',attrs:{emoji:'🍀',calloutBg:'light-gray'},content:[p('表格内的高亮块'),p('保留第二段')]}
  const table={type:'table',content:[row(cell(200,[p('标签')]),cell(1280,[p('说明'),callout])),row(cell(200,[p()]),cell(1280,[p('下一行')]))]}
  const item=await(await request.post('/api/items',{data:{kind:'note',title:'表格高亮块配色',parent:'',content:{type:'doc',content:[table,p()]}}})).json()
- await page.goto('/')
+ await page.goto('/writing')
  await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
  const wrapper=body.locator('.tableWrapper')
@@ -75,7 +75,7 @@ test('a callout in a wide table can be recolored and copied with its formatting 
 test('callout hover bar and block handle persist when pointer moves into margins or gap and new callouts inherit last settings',async({page,request})=>{
  const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]})
  const item=await(await request.post('/api/items',{data:{kind:'note',title:'Callout focus & persistence parity',parent:'',content:{type:'doc',content:[{type:'callout',content:[p('Inside callout')]},p('Paragraph below')]}}})).json()
- await page.goto('/');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
+ await page.goto('/writing');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),callout=body.locator('.callout-block').first(),palette=page.getByRole('button',{name:'高亮块配色',exact:true}),handle=page.getByRole('button',{name:'块更多操作',exact:true})
  await callout.hover();await expect(palette).toBeVisible();await expect(handle).toBeVisible()
  const box=await callout.boundingBox();expect(box).not.toBeNull()
@@ -122,7 +122,7 @@ test('callout palette hides automatically when focus or hover moves to another b
  const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]})
  const h1=(text:string)=>({type:'heading',attrs:{level:1},content:[{type:'text',text}]})
  const item=await(await request.post('/api/items',{data:{kind:'note',title:'Callout palette dismissal on blur/hover',parent:'',content:{type:'doc',content:[h1('核心工作'),p('业务背景确认'),{type:'callout',content:[p('高亮块内容')]},p('下方正文')]}}})).json()
- await page.goto('/');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
+ await page.goto('/writing');await page.locator(`[data-tree-id="${item.id}"] .tree-row`).click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),callout=body.locator('.callout-block').first(),palette=page.getByRole('button',{name:'高亮块配色',exact:true})
  // Open callout color palette
  await callout.hover();await palette.hover()

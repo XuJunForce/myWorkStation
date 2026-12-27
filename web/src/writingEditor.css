@@ -30,4 +30,3 @@
 .editor-pane>.editor-footer{position:absolute;bottom:0;left:0;right:0;z-index:9;opacity:0;transition:opacity .15s;user-select:none;-webkit-user-select:none}
 .editor-pane:hover>.editor-footer,.editor-footer:focus-within{opacity:1}
 /* Collapsing the writing sidebar gives the editor the full focus canvas. */
-.app-mode-writing.sidebar-hidden>.activity-bar{display:none}

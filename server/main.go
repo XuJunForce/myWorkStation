@@ -71,6 +71,8 @@ type App struct {
 	documentUpdates chan struct{}
 	monitor         *MonitorStore
 	agents          *AgentHub
+	bots            *AgentHub
+	orca            *orcaBots
 	vectors         *VectorStore
 	knowledge       *Knowledge
 }
@@ -154,12 +156,17 @@ func openWorkspace(root string, db *workspaceDB) (*App, error) {
 	if e != nil {
 		return nil, e
 	}
-	hub.DeepSeekKey = func() string {
-		mon.mu.Lock()
-		defer mon.mu.Unlock()
-		return strings.TrimSpace(mon.board.Settings.DeepSeekAPIKey)
-	}
+	hub.harness = a.dpsk
 	a.agents = hub
+	botRoot := filepath.Join(root, "bots")
+	if e := os.MkdirAll(botRoot, 0700); e != nil {
+		return nil, e
+	}
+	a.bots, e = loadHub(botRoot, db, true)
+	if e != nil {
+		return nil, fmt.Errorf("无法载入 Bots: %w", e)
+	}
+	a.bots.harness = a.dpsk
 	vec, e := openVectorStore(root)
 	if e != nil {
 		return nil, e
@@ -909,6 +916,9 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("PUT /api/monitor/groups/{id}", a.monitorUpdateGroup)
 	m.HandleFunc("DELETE /api/monitor/groups/{id}", a.monitorDeleteGroup)
 	m.HandleFunc("POST /api/monitor/settings", a.monitorUpdateSettings)
+	a.registerCollaboration(m)
+	a.registerOrcaBots(m)
+	m.Handle("/collab/", a.collaborationPortal(dist, ""))
 	m.HandleFunc("GET /api/agents/sync", a.agentsSync)
 	m.HandleFunc("GET /api/agents/search", a.agentsSearch)
 	m.HandleFunc("POST /api/agents/retry-save", a.agentsRetrySave)
@@ -919,6 +929,8 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("GET /api/agents/runtime-models/{runtime}", a.runtimeModels)
 	m.HandleFunc("PUT /api/agents/computer", a.computerUpdate)
 	m.HandleFunc("POST /api/agents/messages", a.agentsPostMessage)
+	m.HandleFunc("POST /api/agents/forward", a.agentsForward)
+	m.HandleFunc("GET /api/agents/messages/{id}/attachments/{file}", a.agentsAttachment)
 	m.HandleFunc("POST /api/agents/messages/{id}", a.agentsMessageAction)
 	m.HandleFunc("POST /api/agents/channels", a.agentsCreateChannel)
 	m.HandleFunc("PUT /api/agents/channels/{id}", a.agentsUpdateChannel)
@@ -1009,6 +1021,8 @@ func (a *App) singleHandler(dist string) http.Handler {
 	m.HandleFunc("GET /api/v1/agents/members/{id}/inbox", a.agentsEventInbox)
 	m.HandleFunc("POST /api/v1/agents/members/{id}/inbox", a.agentsEventInbox)
 	m.HandleFunc("POST /api/v1/agents/messages", a.agentsPostMessage)
+	m.HandleFunc("POST /api/v1/agents/forward", a.agentsForward)
+	m.HandleFunc("GET /api/v1/agents/messages/{id}/attachments/{file}", a.agentsAttachment)
 	m.HandleFunc("POST /api/v1/agents/messages/{id}", a.agentsMessageAction)
 	m.HandleFunc("POST /api/v1/agents/channels", a.agentsCreateChannel)
 	m.HandleFunc("PUT /api/v1/agents/channels/{id}", a.agentsUpdateChannel)
@@ -1042,6 +1056,14 @@ func (a *App) singleHandler(dist string) http.Handler {
 			fs.ServeHTTP(w, r)
 			return
 		}
+		// A stale module URL must never receive the HTML entry as JavaScript.
+		if cleanPath == "/assets" || strings.HasPrefix(cleanPath, "/assets/") {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
+		// Revalidate document entries so new tabs pick up the current asset names.
+		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(dist, "index.html"))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1070,17 +1092,19 @@ func (a *App) singleHandler(dist string) http.Handler {
 	})
 }
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "--mws-managed-service" {
-		os.Exit(runManagedService(os.Args[2:]))
-	}
+	runManagedMode()
 	addr := flag.String("addr", "127.0.0.1:47821", "本机监听地址")
 	data := flag.String("data", "data", "独立文档库")
 	dist := flag.String("dist", "dist", "网页构建目录")
-	agentRuntime := flag.String("agents", "real", "Agent 运行时：real 调用 DeepSeek 与本机 CLI，mock 为离线模拟")
+	agentRuntime := flag.String("agents", "real", "Agent 运行时：real 调用本机 CLI，mock 为离线模拟")
+	nativeBots := flag.Bool("native-bots", false, "在隔离测试中也使用原版 Orca Bots")
 	migrateOnly := flag.Bool("migrate-only", false, "迁移并检查 MySQL 数据后退出")
 	isolatedTest := flag.Bool("isolated-test", false, "隔离测试：停用外部服务和本机监控探针")
 	agentWorkdir := flag.String("agent-workdir", "", "CLI Agent 的工作目录，默认为当前目录")
 	flag.Parse()
+	if *nativeBots && !*isolatedTest {
+		log.Fatal("-native-bots 仅供 -isolated-test 使用。正常启动默认已启用 Orca Bots")
+	}
 	if *isolatedTest && *agentRuntime != "mock" {
 		log.Fatal("-isolated-test 需要 -agents mock")
 	}
@@ -1150,6 +1174,8 @@ func main() {
 	}
 	if *agentRuntime == "mock" {
 		a.agents.Runner = MockAgentRunner
+		a.agents.offlineMode = true
+		a.bots.Runner, a.bots.offlineMode = MockAgentRunner, true
 	} else if *agentRuntime != "real" {
 		log.Fatal("-agents 仅支持 real 或 mock")
 	}
@@ -1160,8 +1186,36 @@ func main() {
 	}
 	monitorCtx, stopMonitor := context.WithCancel(context.Background())
 	defer stopMonitor()
+	defer a.agents.shutdownProcesses()
+	defer a.bots.shutdownProcesses()
+	if *agentRuntime == "real" || *nativeBots {
+		a.orca, e = startOrcaBots(monitorCtx, a.bots, filepath.Join(root, "bots", "orca"))
+		if e != nil {
+			log.Printf("无法启动 Orca Bots: %v", e)
+			return
+		}
+		defer a.orca.close()
+	}
+	if !*isolatedTest {
+		stopPortal, err := a.startCollaborationPortal(monitorCtx, *dist)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer stopPortal()
+	}
 	a.agents.recoverJobs()
+	if a.orca == nil {
+		a.bots.recoverJobs()
+		go a.bots.runReminders(monitorCtx)
+		if !*isolatedTest {
+			go a.bots.runBotDeliveries(monitorCtx)
+		}
+	}
 	go a.agents.runReminders(monitorCtx)
+	go a.agents.runPush(monitorCtx)
+	if !*isolatedTest {
+		go a.agents.servePairedHost(monitorCtx)
+	}
 	if *isolatedTest {
 		a.monitor.skipDefaultSources = true
 		a.dpsk.repo = filepath.Join(root, "isolated-harness")

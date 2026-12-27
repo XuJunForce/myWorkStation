@@ -59,36 +59,51 @@ function Choice({label,value,options,onChange,search=false,onCustom,children}:{l
  </div>
 }
 
-export function RuntimeConfigurationFields({runtime,value,onChange,initializeDefaults=false}:{runtime:string;value:RuntimeConfiguration;onChange:(next:RuntimeConfiguration)=>void;initializeDefaults?:boolean}) {
- const catalog=useRuntimeModels(runtime),rt=runtimeId(runtime),capabilities=modelCapabilities(catalog,value.model)
+export function RuntimeConfigurationFields({runtime,value,onChange,initializeDefaults=false,paired=false,apiRoot}:{apiRoot?:string;paired?:boolean;runtime:string;value:RuntimeConfiguration;onChange:React.Dispatch<React.SetStateAction<RuntimeConfiguration>>;initializeDefaults?:boolean}) {
+ const catalog=useRuntimeModels(runtime,apiRoot),rt=runtimeId(runtime),capabilities=modelCapabilities(catalog,value.model)
  const [advanced,setAdvanced]=useState(false),[custom,setCustom]=useState(false)
- const initialized=useRef(initializeDefaults?'':rt)
- const previous=useRef(rt),callback=useRef(onChange);callback.current=onChange
- const valueRef=useRef(value);valueRef.current=value
+ const previous=useRef(rt)
+ const defaultsPending=useRef(initializeDefaults)
+ const picked=useRef({model:false,reasoning:false})
  const model=value.model
- useEffect(()=>{
-  if(catalog.loading||!rt||initialized.current===rt)return
-  initialized.current=rt
-  const current=valueRef.current,selected=current.model||catalog.defaultModel||''
-  const caps=modelCapabilities(catalog,selected)
-  callback.current({...current,model:selected,reasoning:caps.defaultEffort,fastMode:false})
- },[rt,catalog.loading,catalog.defaultModel,catalog.source])
- useEffect(()=>{if(previous.current!==rt){previous.current=rt;setCustom(false);setAdvanced(false)}},[rt])
- useEffect(()=>{
-  if(catalog.loading)return
-  const current=valueRef.current,caps=modelCapabilities(catalog,current.model)
-  if((current.reasoning&&!catalog.customReasoning&&!caps.efforts.includes(current.reasoning))||(current.fastMode&&!caps.fastMode))callback.current({...current,reasoning:caps.efforts.includes(current.reasoning)?current.reasoning:caps.defaultEffort,fastMode:current.fastMode&&caps.fastMode})
- },[catalog.loading,rt,model,JSON.stringify(capabilities.efforts),capabilities.fastMode,catalog.customReasoning])
- const update=(patch:Partial<RuntimeConfiguration>)=>onChange({...value,...patch})
+ useLayoutEffect(()=>{
+  if(previous.current!==rt){
+   previous.current=rt
+   setCustom(false)
+   setAdvanced(false)
+   defaultsPending.current=true
+   picked.current={model:false,reasoning:false}
+  }
+  if(catalog.loading||!rt)return
+  // Suggestions are already interactive while the local CLI catalog loads.
+  // Only apply untouched defaults and normalize unsupported capabilities.
+  const initialize=defaultsPending.current
+  defaultsPending.current=false
+  const manual=picked.current
+  onChange(current=>{
+   const selected=initialize&&!manual.model ? current.model||catalog.defaultModel||'' : current.model
+   const caps=modelCapabilities(catalog,selected)
+   const unsupported=current.reasoning&&!catalog.customReasoning&&!caps.efforts.includes(current.reasoning)
+   const reasoning=unsupported||(initialize&&!manual.reasoning&&!current.reasoning) ? caps.defaultEffort : current.reasoning
+   const fastMode=current.fastMode&&caps.fastMode
+   if(current.model===selected&&current.reasoning===reasoning&&current.fastMode===fastMode)return current
+   return {...current,model:selected,reasoning,fastMode}
+  })
+ },[rt,catalog.loading,catalog.defaultModel,catalog.models,catalog.reasoningEfforts,catalog.fastMode,catalog.customReasoning,model,onChange])
+ const update=(patch:Partial<RuntimeConfiguration>)=>{
+  if('reasoning' in patch)picked.current={...picked.current,reasoning:true}
+  onChange(current=>({...current,...patch}))
+ }
  const selectModel=(selected:string)=>{
+  picked.current={model:true,reasoning:false}
   const caps=modelCapabilities(catalog,selected)
-  update({model:selected,reasoning:caps.defaultEffort,fastMode:caps.fastMode?value.fastMode:false})
+  onChange(current=>({...current,model:selected,reasoning:caps.defaultEffort,fastMode:caps.fastMode&&current.fastMode}))
  }
  const choices=[{id:'',label:'默认'},...catalog.models]
  if(model&&!choices.some(m=>m.id===model))choices.splice(1,0,{id:model,label:`${model}（当前模型）`})
  const providerCustom=rt==='claude'&&value.env.some(([k])=>['ANTHROPIC_BASE_URL','ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN'].includes(k))
  const envValue=(key:string)=>value.env.find(([k])=>k===key)?.[1]||''
- const setEnvValue=(key:string,next:string)=>update({env:[...value.env.filter(([k])=>k!==key),[key,next]]})
+ const setEnvValue=(key:string,next:string)=>onChange(current=>({...current,env:[...current.env.filter(([k])=>k!==key),[key,next]]}))
  const providerKeys=['ANTHROPIC_BASE_URL','ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN']
  const envRows=value.env.map((pair,index)=>({pair,index})).filter(({pair:[key]})=>!(rt==='claude'&&providerKeys.includes(key)))
  const tokenAuth=value.env.some(([key])=>key==='ANTHROPIC_AUTH_TOKEN')
@@ -101,9 +116,9 @@ export function RuntimeConfigurationFields({runtime,value,onChange,initializeDef
   {catalog.error&&<p className="runtime-field-hint" role="status">{catalog.error}</p>}
   {capabilities.efforts.length>0&&<div className="runtime-refresh-field"><Choice label="推理强度" value={value.reasoning} options={[{id:'',label:'默认'},...capabilities.efforts.map(id=>({id,label:effortLabel(id)}))]} onChange={reasoning=>update({reasoning})}><p className="runtime-field-hint">可选值取决于所选模型。</p></Choice><button type="button" className="runtime-refresh" aria-label="刷新推理强度列表" title="刷新推理强度列表" disabled={catalog.loading} onClick={catalog.refresh}><RefreshCw size={15} className={catalog.loading?'spin':''}/></button></div>}
   {catalog.customReasoning&&<label className="runtime-command-field">推理强度<input aria-label="推理强度" placeholder="默认（High）" value={value.reasoning} maxLength={32} onChange={e=>update({reasoning:e.target.value})}/><small>该 CLI 未提供推理档位目录，可填写运行时支持的档位；留空使用默认值。</small></label>}
-  {capabilities.fastMode&&<div className="raft-ca-fast-mode-wrap"><label className="raft-ca-fast-mode-card"><input aria-label="快速模式" type="checkbox" className="raft-ca-checkbox" checked={value.fastMode} onChange={e=>update({fastMode:e.target.checked})}/><div className="raft-ca-fast-mode-info"><strong className="raft-ca-fast-mode-title">快速模式</strong><p className="raft-ca-fast-mode-desc">以更高的单 token 成本换取更快的速度启动此运行时。</p></div></label><p className="raft-ca-fast-mode-note">以更高的单 token 成本换取更快的速度启动此运行时。</p></div>}
-  <div className="raft-ca-advanced-wrap"><button type="button" className="raft-ca-advanced-toggle" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><ChevronRight size={13} className={`raft-ca-advanced-arrow ${advanced?'open':''}`}/>高级</button>
+  {!paired&&capabilities.fastMode&&<div className="raft-ca-fast-mode-wrap"><label className="raft-ca-fast-mode-card"><input aria-label="快速模式" type="checkbox" className="raft-ca-checkbox" checked={value.fastMode} onChange={e=>update({fastMode:e.target.checked})}/><div className="raft-ca-fast-mode-info"><strong className="raft-ca-fast-mode-title">快速模式</strong><p className="raft-ca-fast-mode-desc">以更高的单 token 成本换取更快的速度启动此运行时。</p></div></label><p className="raft-ca-fast-mode-note">以更高的单 token 成本换取更快的速度启动此运行时。</p></div>}
+  {!paired&&<div className="raft-ca-advanced-wrap"><button type="button" className="raft-ca-advanced-toggle" aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}><ChevronRight size={13} className={`raft-ca-advanced-arrow ${advanced?'open':''}`}/>高级</button>
    {advanced&&<div className="raft-ca-advanced-body"><h4>环境变量</h4><p className="runtime-field-hint">这些变量会注入到运行时命令的环境中。</p>{envRows.map(({pair:[key,val],index},n)=><div className="runtime-env-row" key={index}><input aria-label={`变量名 ${n+1}`} placeholder="KEY" value={key} pattern="[A-Za-z_][A-Za-z0-9_]*" required onChange={e=>update({env:value.env.map((p,i)=>i===index?[e.target.value,p[1]]:p)})}/><input aria-label={`变量值 ${n+1}`} placeholder="VALUE" type="password" autoComplete="off" value={val} onChange={e=>update({env:value.env.map((p,i)=>i===index?[p[0],e.target.value]:p)})}/><button type="button" aria-label={`删除变量 ${n+1}`} onClick={()=>update({env:value.env.filter((_,i)=>i!==index)})}><X size={14}/></button></div>)}<button type="button" className="runtime-add-variable" onClick={()=>update({env:[...value.env,['','']]})}><Plus size={15}/>添加变量</button>{rt!=='deepseek'&&rt!=='external'&&<label className="runtime-command-field">启动命令<input aria-label="启动命令" placeholder={rt==='codex'?'codex':rt==='doubao'?'doubao':rt==='hermes'?'hermes-agent':'claude'} value={value.runtimeCommand} onChange={e=>update({runtimeCommand:e.target.value})}/><small>可填写 CLI 路径或带参数的命令，例如 npx @anthropic-ai/claude-code。留空使用默认命令。</small></label>}</div>}
-  </div>
+  </div>}
  </div>
 }

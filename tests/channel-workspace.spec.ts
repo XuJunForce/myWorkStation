@@ -2,6 +2,9 @@ import { expect, test, type Locator } from '@playwright/test'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 async function expectAligned(input: Locator, button: Locator) {
   await expect.poll(async () => {

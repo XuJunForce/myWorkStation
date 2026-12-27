@@ -1,3 +1,4 @@
+import {WorkbenchButton} from './Workbench'
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -293,6 +294,7 @@ export function TrashView({
     <section className="qm-trash-view" aria-label="回收站">
       {/* 48px Header */}
       <header className="qm-trash-header">
+        <WorkbenchButton />
         {sidebarCollapsed && (
           <button
             id="expand-sidebar"

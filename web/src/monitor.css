@@ -256,6 +256,7 @@
    ========================================================= */
 .monitor-page {
   flex: 1;
+  container: monitor-page / inline-size;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -595,8 +596,15 @@
   gap: 20px;
 }
 
-/* Dashboard Widget Cards Grid (Supports Free Drag Reordering & Free Width/Height Resizing) */
+/* Clip the unscaled layout box while leaving room for shadows and resize handles. */
+.monitor-grid-frame {
+  overflow: clip;
+  overflow-clip-margin: 20px;
+}
+
 .monitor-widgets-grid {
+  width: 1440px;
+  transform-origin: top left;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -638,18 +646,6 @@
 .monitor-widget-card.has-custom-size {
   flex: 0 0 auto !important;
   max-width: 100%;
-}
-
-@media (max-width: 1080px) {
-  .monitor-widget-card:not(.has-custom-size) {
-    width: calc((100% - 16px) / 2);
-  }
-}
-
-@media (max-width: 720px) {
-  .monitor-widget-card:not(.has-custom-size) {
-    width: 100%;
-  }
 }
 
 .monitor-widget-card:hover {
@@ -1687,12 +1683,6 @@
   width: calc((100% - 16px) * 2 / 3);
 }
 
-@media (max-width: 1080px) {
-  .monitor-widget-card.span-wide:not(.has-custom-size) {
-    width: 100%;
-  }
-}
-
 .widget-drag-handle {
   display: inline-flex;
   align-items: center;
@@ -2456,4 +2446,28 @@
 [data-theme='dark'] .monitor-quick-trend-btn:hover {
   background: #383835;
   color: #38bdf8;
+}
+
+/* Adapt to the available board width as the sidebar moves. */
+@container monitor-page (max-width: 1150px) {
+  .mx-page .monitor-header { height: auto; flex-wrap: wrap; padding-block: 10px; gap: 8px; }
+  .mx-page .mx-views-pop { left: 0; right: auto; }
+}
+@container monitor-page (max-width: 600px) {
+  .monitor-page .monitor-header {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .monitor-header-left { gap: 6px; }
+  .monitor-header-left h1 { font-size: 16px; }
+  .monitor-header-actions { gap: 4px; }
+  .monitor-header-actions .monitor-btn { padding: 0 8px; white-space: nowrap; }
+  .mx-page .monitor-header-actions { flex-wrap: wrap; }
+  .monitor-tabs-bar { padding: 8px 12px; gap: 6px; }
+  .monitor-group-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding: 3px; }
+  .monitor-group-tabs > * { flex: none; }
+  .monitor-view-controls { flex-wrap: wrap; }
+  .monitor-canvas-scroll { padding-inline: 12px; }
 }

@@ -661,27 +661,28 @@ func TestKnowledgeImageSearchRanksIndividualImages(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		want := []string{"新旧两个版本的对照结果", "产品流程图", "配置页", "版本对比界面截图"}
-		if len(body.Input) != len(want) {
-			t.Errorf("unexpected candidate count: %d", len(body.Input))
-			w.WriteHeader(400)
-			return
+		if len(body.Input) != 1 || !strings.Contains(body.Input[0], "新旧两个版本的对照结果") {
+			t.Errorf("only the question should be embedded at query time: %v", body.Input)
 		}
-		for i, text := range want {
-			if !strings.Contains(body.Input[i], text) {
-				t.Errorf("candidate %d missing %q", i, text)
-			}
-		}
-		reply(w, 200, map[string]any{"embeddings": [][]float32{{1, 0}, {0, 1}, {0.96, 0.28}, {1, 0}}})
+		reply(w, 200, map[string]any{"embeddings": [][]float32{{1, 0}}})
 	}))
 	defer srv.Close()
 	k.ollamaURL, k.client = srv.URL, srv.Client()
 	articles := []knowledgeImageArticle{
-		{Title: "需求文档", Images: []knowledgeImage{
+		{id: "doc1", Title: "需求文档", Images: []knowledgeImage{
 			{Asset: strings.Repeat("a", 32) + ".png", context: "产品流程图"},
 			{Asset: strings.Repeat("b", 32) + ".png", context: "版本对比界面截图"},
 		}},
-		{Title: "另一篇", Images: []knowledgeImage{{Asset: strings.Repeat("c", 32) + ".png", context: "配置页"}}},
+		{id: "doc2", Title: "另一篇", Images: []knowledgeImage{{Asset: strings.Repeat("c", 32) + ".png", context: "配置页"}}},
+	}
+	k.imageIndex = map[string]knowledgeImageIndex{
+		"doc1": {Records: map[string]knowledgeImageRecord{
+			k.imageKey(articles[0].Images[0]): {Vector: []float32{0, 1}},
+			k.imageKey(articles[0].Images[1]): {Vector: []float32{1, 0}},
+		}},
+		"doc2": {Records: map[string]knowledgeImageRecord{
+			k.imageKey(articles[1].Images[0]): {Vector: []float32{0.96, 0.28}},
+		}},
 	}
 	matches, err := k.rankKnowledgeImages(context.Background(), "怎么呈现新旧两个版本的对照结果？", articles)
 	if err != nil || len(matches) != 1 || matches[0].Title != "需求文档" ||
@@ -695,12 +696,8 @@ func TestKnowledgeContextRanksLinkedArticleImagesWithoutAnIndex(t *testing.T) {
 	fake.missingModel = true
 	app.knowledge.disk.Secret = "test-bridge-secret"
 	embedder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/embed" {
-			t.Errorf("unexpected embedding endpoint: %s", r.URL.Path)
-			w.WriteHeader(404)
-			return
-		}
-		reply(w, 200, map[string]any{"embeddings": [][]float32{{1, 0}, {1, 0}}})
+		t.Errorf("a linked article without an index must not embed images on demand: %s", r.URL.Path)
+		w.WriteHeader(404)
 	}))
 	defer embedder.Close()
 	app.knowledge.ollamaURL = embedder.URL

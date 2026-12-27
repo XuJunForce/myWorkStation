@@ -44,13 +44,16 @@ export function DeleteChannelModal({
 }
 
 export function CreateChannelModal({
+  compact, sections=[],
   agents,
   onClose,
   onCreate
 }: {
+  compact?: boolean
+  sections?: string[]
   agents: Agent[]
   onClose: () => void
-  onCreate: (body: { name: string; topic: string; workspacePath: string; visibility: 'public' | 'private'; members: string[] }) => Promise<void>
+  onCreate: (body: { section?: string; pinned?: boolean; name: string; topic: string; workspacePath: string; visibility: 'public' | 'private'; members: string[] }) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [topic, setTopic] = useState('')
@@ -58,7 +61,11 @@ export function CreateChannelModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'private'>('public')
-  const [members, setMembers] = useState<string[]>(agents.map(a => a.id))
+  const [members, setMembers] = useState<string[]>(compact?[]:agents.filter(a=>!a.archived).map(a => a.id))
+  const [next,setNext] = useState(false)
+  const [query,setQuery] = useState('')
+  const [section,setSection] = useState('')
+  const heading = next ? '向 #'+name.trim()+' 添加成员' : '创建频道'
 
   const toggleMember = (id: string) => {
     setMembers(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
@@ -66,9 +73,9 @@ export function CreateChannelModal({
 
   return (
     <div className="aw-modal-backdrop" onClick={() => { if (!busy) onClose() }}>
-      <div className="aw-modal raft-dialog" role="dialog" aria-label="创建频道" onClick={e => e.stopPropagation()}>
+      <div className="aw-modal raft-dialog" role="dialog" aria-modal="true" aria-label={heading} onKeyDown={e=>{if(e.key==='Escape'&&!busy)onClose()}} onClick={e => e.stopPropagation()}>
         <div className="aw-modal-head">
-          <strong>Create Channel (新建频道)</strong>
+          <strong>{compact?heading:"Create Channel (新建频道)"}</strong>
           <button type="button" className="widget-icon-btn" onClick={onClose} disabled={busy}>
             <X size={15} />
           </button>
@@ -79,9 +86,14 @@ export function CreateChannelModal({
             e.preventDefault()
             if (!name.trim() || busy) return
             setError('')
+            if (compact && !next) {
+              if (workspacePath.trim() && !workspacePath.trim().startsWith('/')) {setError('请选择本机绝对路径');return}
+              setNext(true)
+              return
+            }
             setBusy(true)
             try {
-              await onCreate({ name: name.trim(), topic: topic.trim(), workspacePath: workspacePath.trim(), visibility, members })
+              await onCreate({ name: name.trim(), topic: topic.trim(), workspacePath: workspacePath.trim(), visibility, members, pinned: section==='pinned', section: section.startsWith('custom:') ? section.slice(7) : '' })
             } catch (error) {
               setError((error as Error).message)
             } finally {
@@ -89,8 +101,9 @@ export function CreateChannelModal({
             }
           }}
         >
+          {!next && <>
           <label className="aw-field">
-            <span>Name *</span>
+            <span>{compact?'名称':'Name *'}</span>
             <input
               autoFocus
               aria-label="频道名称"
@@ -101,7 +114,7 @@ export function CreateChannelModal({
           </label>
           <ChannelWorkspaceField path={workspacePath} onChange={setWorkspacePath} />
           <label className="aw-field">
-            <span>Description (optional)</span>
+            <span>{compact?'描述（可选）':'Description (optional)'}</span>
             <textarea
               rows={2}
               placeholder="描述该频道的讨论主题与分工范围…"
@@ -110,43 +123,49 @@ export function CreateChannelModal({
             />
           </label>
           <div className="aw-field">
-            <span>Visibility</span>
+            <span>{compact?"可见性":"Visibility"}</span>
             <div className="raft-vis-toggle">
               <button
                 type="button"
                 className={visibility === 'public' ? 'active' : ''}
-                onClick={() => setVisibility('public')}
+                aria-pressed={visibility==='public'} onClick={() => setVisibility('public')}
               >
-                <Hash size={13} /> Public (公开频道)
+                <Hash size={13} /> {compact?'公开':'Public (公开频道)'}
               </button>
               <button
                 type="button"
                 className={visibility === 'private' ? 'active' : ''}
-                onClick={() => setVisibility('private')}
+                aria-pressed={visibility==='private'} onClick={() => {if(visibility!=='private')setMembers([]);setVisibility('private')}}
               >
-                <Lock size={13} /> Private (私有频道)
+                <Lock size={13} /> {compact?'私密':'Private (私有频道)'}
               </button>
             </div>
           </div>
-          <div className="aw-field">
-            <span>Members (选择加入此频道的 Agent 队友)</span>
+          {compact && <label className="aw-field"><span>放在侧栏</span>
+            <select value={section} onChange={e => setSection(e.target.value)}><option value="">频道</option><option value="pinned">已置顶</option>
+              {sections.map(s => <option key={s} value={'custom:'+s}>{s}</option>)}</select></label>}
+          </>}
+          {(!compact||next) && <div className="aw-field">
+            <span>{compact?'成员（可选）':'Members (选择加入此频道的 Agent 队友)'}</span>
+            {compact && <input type="search" aria-label="搜索成员" autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索成员"/>}
             <div className="raft-member-checklist">
-              {agents.map(a => (
+              {agents.filter(a=>!a.archived && (a.name+' @'+a.handle).toLowerCase().includes(query.toLowerCase())).map(a => (
                 <label key={a.id} className="raft-member-check-row">
-                  <input type="checkbox" checked={members.includes(a.id)} onChange={() => toggleMember(a.id)} />
+                  <input type="checkbox" aria-label={a.name} checked={members.includes(a.id)} onChange={() => toggleMember(a.id)} />
                   <PixelAvatar color={a.color} name={a.name} isAgent small />
                   <strong>{a.name}</strong>
                   <span>@{a.handle}</span>
                 </label>
               ))}
             </div>
-          </div>
+            {compact && <small>{visibility==='private'?'私密频道':'公开频道'} · {members.length?'已选 '+members.length+' 个 Agent':'暂不添加 Agent'}</small>}
+          </div>}
           <div className="aw-modal-foot">
-            <button type="button" onClick={onClose} disabled={busy}>
-              Cancel
+            <button type="button" onClick={() => next?setNext(false):onClose()} disabled={busy}>
+              {compact?(next?'返回':'取消'):'Cancel'}
             </button>
             <button type="submit" className="raft-pink-cta" disabled={!name.trim() || busy}>
-              Create Channel
+              {compact?(next?'创建':'下一步'):'Create Channel'}
             </button>
           </div>
           {error && <p className="channel-workspace-error" role="alert">{error}</p>}

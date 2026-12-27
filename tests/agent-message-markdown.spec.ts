@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { fulfillAgentSync } from './fixtures/agent-sync'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 for (const appearance of ['light', 'dark'] as const) {
   test(`Agent Markdown renders in the channel and thread in ${appearance} mode`, async ({ page }) => {

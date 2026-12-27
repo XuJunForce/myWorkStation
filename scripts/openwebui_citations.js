@@ -5,16 +5,10 @@
  const workstation=new URL(__MWS_WORKSTATION_ORIGIN__);
  const allowedOrigin=origin=>{try{const url=new URL(origin);return url.protocol===workstation.protocol&&url.port===workstation.port&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)}catch{return false}};
  const titles=new Map(),requestedMessageLinks=new WeakMap();
- let active=null,frame=0,parentOrigin=workstation.origin;
+ let frame=0,parentOrigin=workstation.origin;
  const localParent=new URL(workstation);
  localParent.hostname=location.hostname;
  if(allowedOrigin(localParent.origin))parentOrigin=localParent.origin;
- const card=document.createElement('div');card.className='mws-kb-card';card.id='mws-kb-card';card.role='tooltip';card.hidden=true;
- const label=document.createElement('div');label.className='mws-kb-card-label';
- const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
- const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h6');icon.append(path);label.append(icon,document.createTextNode('知识库'));
- const title=document.createElement('div');title.className='mws-kb-card-title';card.append(label,title);
-
  const imageGalleries=new Map();
  const originalImagePath=/^\/workstation\/article-assets\/[0-9a-f]{32}\.(?:png|jpe?g|webp|gif)$/;
 
@@ -106,7 +100,6 @@
  }
 
  const start=()=>{
-  document.body.append(card);
   if(parent!==window){
    const quietTitles=[
     /^(?:chat (?:finished|completed)|(?:successfully )?copied\b.*\bclipboard|copying to clipboard was successful|path copied|pasted(?: successfully)?)[.!?]*$/i,
@@ -128,7 +121,9 @@
   }
   const article=link=>{
    try{
-    const raw=link.getAttribute('href')||'',url=new URL(raw,raw.startsWith('/writing/articles/')?workstation:location.href);
+    const raw=link.getAttribute('href')||'';
+    if(!raw.includes('/writing/articles/'))return null;
+    const url=new URL(raw,raw.startsWith('/writing/articles/')?workstation:location.href);
     if(!allowedOrigin(url.origin)||url.username||url.password)return null;
     const id=/^\/writing\/articles\/([\w-]+)\/?$/.exec(url.pathname)?.[1]||null;
     if(id){
@@ -140,41 +135,25 @@
   };
 
   // Older CLI answers sometimes escaped the Markdown parentheses, rendering
-  // [6](<autolink>) as separate text nodes. Hide that wrapper in the view too.
+  // [6](<autolink>) or [title](<autolink>) as separate text nodes.
+  const bareURL=/^(?:https?:\/\/|\/writing\/articles\/)/i;
   const cleanWrapper=(link,userMessage=false)=>{
-   if(!/^https?:\/\//.test(link.textContent.trim()))return;
+   if(!bareURL.test(link.textContent.trim()))return;
    const before=[],after=[];
    for(let node=link.previousSibling;node&&node.nodeType!==1;node=node.previousSibling)if(node.nodeType===3)before.unshift(node);
    for(let node=link.nextSibling;node&&node.nodeType!==1;node=node.nextSibling)if(node.nodeType===3)after.push(node);
-   const prefix=before.map(n=>n.data).join('').match(userMessage?/\[[^\[\]\n]+\]\s*\\?\(\s*$/:/\[\d+\]\s*\\?\(\s*$/);
+   const prefix=before.map(n=>n.data).join('').match(/\[([^\[\]\n]+)\]\s*\\?\(\s*$/);
    const suffix=after.map(n=>n.data).join('').match(/^\s*\\?\)/);
    if(!prefix||!suffix)return;
+   if(!userMessage){
+    const text=[...link.childNodes].find(n=>n.nodeType===3&&n.data===link.textContent);
+    if(!text)return;
+    text.data=prefix[1];
+   }
    let remaining=prefix[0].length;
    for(const node of [...before].reverse()){const count=Math.min(remaining,node.data.length);if(count)node.data=node.data.slice(0,-count);remaining-=count;if(!remaining)break}
    remaining=suffix[0].length;
    for(const node of after){const count=Math.min(remaining,node.data.length);if(count)node.data=node.data.slice(count);remaining-=count;if(!remaining)break}
-  };
-
-  const position=()=>{
-   if(!active||card.hidden)return;
-   const rect=active.getBoundingClientRect(),width=card.offsetWidth,height=card.offsetHeight;
-   card.style.left=Math.max(12,Math.min(rect.left,innerWidth-width-12))+'px';
-   card.style.top=Math.max(12,rect.bottom+height+20<innerHeight?rect.bottom+8:rect.top-height-8)+'px';
-  };
-
-  const hide=()=>{
-   if(active)active.removeAttribute('aria-describedby');
-   active=null;
-   card.hidden=true;
-  };
-
-  const show=link=>{
-   active=link;
-   title.textContent=titles.get(link.dataset.mwsArticle)?.title||'正在读取来源…';
-   card.hidden=false;
-   link.setAttribute('aria-describedby',card.id);
-   position();
-   parent.postMessage({type:'mws-openwebui-source-request',articleId:link.dataset.mwsArticle},parentOrigin);
   };
 
   const styleMessageLink=(link,source)=>{
@@ -194,45 +173,118 @@
    link.setAttribute('aria-label',source.title);
   };
 
+  // Article links are part of the prose. Only explicit source markers
+  // become citations. Keep Svelte's anchors in place so
+  // streaming, editing and changing branches can update them normally.
+  const isCitation=link=>{
+   const text=link.textContent.trim();
+   return /^(?:\[|【)?\s*(?:\d+|(?:知识库|来源|参考资料|出处|引用|source|ref)\s*[:：#]?\s*\d*)\s*(?:\]|】)?$/i.test(text);
+  };
+  const nameBareLink=(link,source)=>{
+   if(!source?.found||!bareURL.test(link.textContent.trim()))return;
+   const text=[...link.childNodes].find(n=>n.nodeType===3&&n.data===link.textContent);
+   if(text)text.data=source.title;
+  };
+
+  const rendered=new Map();
+  const placeCitations=markers=>{
+   const groups=new Map();
+   const blocks=new Map();
+   for(const marker of markers){
+    const block=marker.closest('p,li,td,th,blockquote,h1,h2,h3,h4,h5,h6')||marker.parentElement;
+    if(!blocks.has(block)){
+     let target=block;
+     const previous=block.previousElementSibling;
+     if(block.matches('p')&&previous?.matches('p,ul,ol,blockquote')){
+      const prose=block.cloneNode(true);
+      prose.querySelectorAll('[data-mws-source],.mws-kb-citations').forEach(el=>el.remove());
+      if(!prose.querySelector('img,video,code')&&/^(?:来源|参考资料|出处|引用)?[\s:：,，、。]*$/.test(prose.textContent.trim())){
+       target=blocks.get(previous)||previous.querySelector(':scope > li:last-child')||previous;
+      }
+     }
+     block.toggleAttribute('data-mws-source-only',target!==block);
+     blocks.set(block,target);
+    }
+    const target=blocks.get(block);
+    if(!groups.has(target))groups.set(target,new Map());
+    groups.get(target).set(marker.href,marker.dataset.mwsArticle);
+   }
+   for(const block of document.querySelectorAll('[data-mws-source-only]')){
+    if(!blocks.has(block))block.removeAttribute('data-mws-source-only');
+   }
+   for(const [block,container] of rendered){
+    if(!groups.has(block)){
+     container.remove();
+     rendered.delete(block);
+    }
+   }
+   for(const [block,sources] of groups){
+    let container=rendered.get(block);
+    if(!container){
+     container=document.createElement('span');
+     container.className='mws-kb-citations';
+     rendered.set(block,container);
+    }
+    const links=[...container.children];
+    if(links.length!==sources.size||[...sources.keys()].some((href,i)=>links[i].href!==href)){
+     container.replaceChildren(...[...sources].map(([href,id])=>{
+      const badge=document.createElement('a');
+      badge.href=href;
+      badge.dataset.mwsArticle=id;
+      badge.className='mws-kb-reference';
+      badge.textContent='知识库';
+      badge.target='_blank';
+      badge.rel='noopener noreferrer';
+      badge.setAttribute('aria-label','知识库：'+(titles.get(id)?.title||'查看来源文档'));
+      return badge;
+     }));
+    }
+    if(block.lastChild!==container)block.append(container);
+   }
+  };
+
   const decorate=()=>{
    frame=0;
    updateImageGalleries();
-   for(const link of document.querySelectorAll('a[href]')){
+   const markers=[];
+   for(const link of document.querySelectorAll('a:is([href*="/writing/articles/"],[data-mws-article]):not(.mws-kb-reference)')){
+    if(!link.closest('.chat-assistant,[id="response-content-container"],.user-message'))continue;
     if(link.closest('pre,code,[contenteditable="true"]'))continue;
-    const id=article(link);if(!id)continue;
+    const id=article(link);
+    if(!id){
+     if(!link.hasAttribute('data-mws-article'))continue;
+     link.removeAttribute('data-mws-article');
+     link.classList.remove('mws-kb-article');
+     link.removeAttribute('data-mws-source');
+     styleMessageLink(link,null);
+     requestedMessageLinks.delete(link);
+     continue;
+    }
     link.dataset.mwsArticle=id;
     link.target='_blank';
     link.rel='noopener noreferrer';
     if(link.closest('.user-message')){
      styleMessageLink(link,titles.get(id));
-     const requestKey=parentOrigin+'/'+id;
-     if(requestedMessageLinks.get(link)!==requestKey){
-      requestedMessageLinks.set(link,requestKey);
-      parent.postMessage({type:'mws-openwebui-source-request',articleId:id},parentOrigin);
-     }
-     continue;
+    }else{
+     cleanWrapper(link);
+     const citation=isCitation(link);
+     link.classList.toggle('mws-kb-article',!citation);
+     link.toggleAttribute('data-mws-source',citation);
+     if(citation)markers.push(link);
+     else if(bareURL.test(link.textContent.trim()))nameBareLink(link,titles.get(id));
+     else continue;
     }
-    cleanWrapper(link);
-    link.style.setProperty('--mws-kb-text-size',getComputedStyle(link.parentElement).fontSize);
-    link.classList.add('mws-kb-reference');
-    link.setAttribute('aria-label','知识库：'+(titles.get(id)?.title||'查看来源文档'));
-    const previous=link.previousElementSibling;let adjacent=true;
-    for(let node=link.previousSibling;node&&node!==previous;node=node.previousSibling){if(node.nodeType===3&&node.textContent.trim())adjacent=false}
-    const duplicate=adjacent&&previous?.dataset.mwsArticle===id;
-    if(duplicate)link.setAttribute('data-mws-duplicate','');else link.removeAttribute('data-mws-duplicate');
+    const requestKey=parentOrigin+'/'+id;
+    if(requestedMessageLinks.get(link)!==requestKey){
+     requestedMessageLinks.set(link,requestKey);
+     parent.postMessage({type:'mws-openwebui-source-request',articleId:id},parentOrigin);
+    }
    }
-   if(active&&!active.isConnected)hide();
+   placeCitations(markers);
   };
 
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(decorate)};
-  new MutationObserver(records=>{if(records.some(record=>!card.contains(record.target)))schedule()}).observe(document.body,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['href','src','alt']});
-
-  document.addEventListener('pointerover',event=>{const link=event.target.closest?.('.mws-kb-reference');if(link&&link!==active)show(link)});
-  document.addEventListener('pointerout',event=>{if(event.target.closest?.('.mws-kb-reference')&&!event.relatedTarget?.closest?.('.mws-kb-reference'))hide()});
-  document.addEventListener('focusin',event=>{if(event.target.matches?.('.mws-kb-reference'))show(event.target)});
-  document.addEventListener('focusout',event=>{if(event.target.matches?.('.mws-kb-reference'))hide()});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape')hide()});
-  addEventListener('scroll',hide,true);addEventListener('resize',position);
+  new MutationObserver(schedule).observe(document.body,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['href','src','alt']});
 
   addEventListener('message',event=>{
    if(event.source!==parent||!allowedOrigin(event.origin))return;
@@ -251,9 +303,9 @@
    for(const link of document.querySelectorAll('a[data-mws-article]')){
     if(link.dataset.mwsArticle!==articleId)continue;
     if(link.closest('.user-message'))styleMessageLink(link,source);
-    else link.setAttribute('aria-label','知识库：'+source.title);
+    else if(link.classList.contains('mws-kb-reference'))link.setAttribute('aria-label','知识库：'+source.title);
+    else if(link.classList.contains('mws-kb-article'))nameBareLink(link,source);
    }
-   if(active?.dataset.mwsArticle===articleId){title.textContent=source.title;position()}
   });
 
   decorate();

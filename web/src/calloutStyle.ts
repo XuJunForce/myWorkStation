@@ -15,6 +15,20 @@ const feishuDarkFills=['262727','392526','342512','3c3a0a','1e351d','242a3a','30
 const feishuBorders=['eff0f1','fbbfbc','fed4a4','fff67a','b7edb1','bacefd','cdb2fa']
 const feishuDarkBorders=['262727','7b4947','7f5b2d','dfd658','6ea068','485881','a68bd0']
 const feishuText=['8f959e','d83931','de7802','dc9b04','2ea121','245bdb','6425d0']
+// The print frame and downloaded revision are intentionally independent of
+// the current screen theme. Resolve named swatches against the paper palette.
+export const paperSwatches=calloutHues.map((hue,i)=>{
+ const fill=hue==='gray'?'gray':'medium-'+hue
+ const light=['f2f3f5','fbbfbc','fed4a4cc','fff67acc','b7edb1cc','bacefdb3','cdb2fab3'][i]
+ const strong=['bbbfc4','f76964','ffa53d','ffe928','62d256','4e83fd8c','935af68c'][i]
+ return [
+  '--color-'+hue+':#'+feishuText[i], '--border-'+hue+':#'+feishuBorders[i],
+  '--highlight-light-'+hue+':#'+light, '--highlight-'+hue+':#'+strong,
+  ...['background','callout'].flatMap(prefix=>[
+   '--'+prefix+'-light-'+hue+':#'+feishuLightFills[i], '--'+prefix+'-'+fill+':#'+feishuFills[i],
+  ])
+ ].join(';')
+}).join(';')+';--background-medium-gray:#f2f3f5;--callout-medium-gray:#f2f3f5;--highlight-medium-gray:#dee0e3cc'
 const swatches=(colors:string[],prefix='')=>colors.map((color,index)=>['#'+color,prefix+calloutHues[index]] as const)
 const feishuCalloutColors={
  fill:new Map([

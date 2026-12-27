@@ -1,9 +1,10 @@
 import React, {useCallback, useEffect, useState, useRef} from 'react'
 import {Play, Square, Monitor} from 'lucide-react'
+import {sidebarSizing} from './sidebarSizing'
 
 type Update = {current:string;latest?:string;available:boolean;checking:boolean;installing:boolean;stage?:string;error?:string;lastChecked?:string;schedule:string;releaseUrl?:string}
 type Status = {update?:Update;state:string;url:string;message:string;repo:string;logPath:string}
-export function DpskWorkspace({active,dark}:{active:boolean;dark:boolean}) {
+export function DpskWorkspace({active,dark,lowMotion}:{active:boolean;dark:boolean;lowMotion:boolean}) {
  const frame=useRef<HTMLIFrameElement>(null)
  const [status,setStatus]=useState<Status|null>(null)
  const [error,setError]=useState('')
@@ -33,9 +34,9 @@ export function DpskWorkspace({active,dark}:{active:boolean;dark:boolean}) {
   const target=frame.current
   if(!target?.contentWindow)return
   const origin=new URL(target.src).origin
-  target.contentWindow.postMessage({type:'mws-dpsk-theme',theme:dark?'dark':'light'},origin)
+  target.contentWindow.postMessage({type:'mws-dpsk-theme',theme:dark?'dark':'light',sidebarSizing,lowMotion},origin)
   target.contentWindow.postMessage({type:'mws-dpsk-update',update:status?.update,busy},origin)
- },[dark,status?.update,busy])
+ },[dark,lowMotion,status?.update,busy])
  useEffect(()=>{
   syncEmbed()
   const receive=(event:MessageEvent)=>{

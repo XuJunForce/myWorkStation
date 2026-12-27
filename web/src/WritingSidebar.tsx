@@ -1,3 +1,4 @@
+import {WorkbenchTools} from './Workbench'
 import React from 'react'
 import {
   Home,
@@ -12,11 +13,8 @@ import {
   Plus,
   Upload,
   Search,
-  Settings,
-  Sun,
-  Moon
 } from 'lucide-react'
-import { SidebarTree } from './SidebarTree'
+import { SidebarTree, type TreeRename } from './SidebarTree'
 import { shortcutHint } from './shortcuts'
 import type { MenuAnchor } from './MoreMenu'
 
@@ -61,7 +59,7 @@ export type WritingSidebarProps = {
   busy: boolean
   menu: MenuAnchor | null
   treeReveal: { id: string; token: number } | null
-  renamingFolder: string | null
+  renaming: TreeRename | null
   dark: boolean
   onOpenSearch: () => void
   onNavigate: (next: View, key?: string) => Promise<boolean>
@@ -69,7 +67,7 @@ export type WritingSidebarProps = {
   onAskCreate: (kind: 'note' | 'folder', destination?: string) => void
   onMoveInTree: (id: string, parent: string, before?: string) => Promise<void>
   onRename: (id: string, title: string) => Promise<void>
-  onRenameCancel: () => void
+  onRenameChange: (draft: TreeRename | null) => void
   onError: (msg: string) => void
   onImportClick: (event: React.MouseEvent<HTMLButtonElement>) => void
   onOpenSettings: () => void
@@ -87,7 +85,7 @@ export function WritingSidebar({
   busy,
   menu,
   treeReveal,
-  renamingFolder,
+  renaming,
   dark,
   onOpenSearch,
   onNavigate,
@@ -95,7 +93,7 @@ export function WritingSidebar({
   onAskCreate,
   onMoveInTree,
   onRename,
-  onRenameCancel,
+  onRenameChange,
   onError,
   onImportClick,
   onOpenSettings,
@@ -217,14 +215,14 @@ export function WritingSidebar({
         items={items}
         active={active}
         folder={view === 'folder' ? folder : ''}
-        renaming={renamingFolder}
+        renaming={renaming}
         onOpen={item =>
           void onNavigate(item.kind === 'folder' ? 'folder' : 'note', item.id)
         }
         onMore={onOpenMore}
         onMove={onMoveInTree}
         onRename={onRename}
-        onRenameCancel={onRenameCancel}
+        onRenameChange={onRenameChange}
         onError={onError}
       />
 
@@ -246,6 +244,7 @@ export function WritingSidebar({
             <i /> 本地工作空间
           </span>
         </div>
+        <WorkbenchTools dark={dark} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} />
       </div>
     </div>
   )

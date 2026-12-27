@@ -58,3 +58,28 @@ func TestDocumentOperationMergeAndReplayAfterReopen(t *testing.T) {
 		t.Fatalf("missing operation timing: %+v", versions)
 	}
 }
+
+func TestDocumentCoverReplaceAndRemove(t *testing.T) {
+	a, _ := newTestApp(t)
+	initial := &Cover{Src: "/covers/landscape-1.jpg", X: 0.5, Y: 0.5}
+	replacement := &Cover{Src: "/covers/landscape-2.jpg", X: 0.5, Y: 0.55}
+	code, body := call(t, a, "POST", "/api/items", Item{Kind: "note", Title: "封面", Cover: initial})
+	var note Item
+	if code != http.StatusCreated || json.Unmarshal(body, &note) != nil {
+		t.Fatal(code, string(body))
+	}
+	client := id()
+	path := "/api/items/" + note.ID
+	for i, cover := range []*Cover{initial, replacement, nil} {
+		operation := map[string]any{
+			"cover": cover,
+			"sync": map[string]any{"client": client, "sequence": i + 1, "editedAt": "2026-11-22T08:00:01Z",
+				"base": map[string]any{"cover": note.Cover}},
+		}
+		code, body = call(t, a, "PUT", path, operation)
+		note = Item{}
+		if code != http.StatusOK || json.Unmarshal(body, &note) != nil || !reflect.DeepEqual(note.Cover, cover) {
+			t.Fatalf("cover edit %d failed: %d %s", i, code, body)
+		}
+	}
+}

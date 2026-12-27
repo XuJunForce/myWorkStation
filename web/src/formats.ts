@@ -97,6 +97,23 @@ export function readXML(text: string) {
    (/^(?:(?:light-|medium-)?(?:gray|red|orange|yellow|green|blue|purple))$/.test(background)?` data-block-bg="${background}"`:'')
  }
 
+ const counters:number[]=[]
+ function headingMarker(el:Element,level:number){
+  if(!Number.isInteger(level))return ''
+  const seq=el.getAttribute('seq')
+  counters.length=Math.min(level,counters.length)
+  if(!seq||seq==='none'||seq==='false'){counters.length=Math.min(level-1,counters.length);return ''}
+  if(seq==='auto'||seq==='true')counters[level-1]=(counters[level-1]||0)+1
+  else if(/^\d+(?:\.\d+)*\.?$/.test(seq)){
+   const values=seq.replace(/\.$/,'').split('.').map(Number)
+   if(values.length>1)counters.splice(0,counters.length,...values)
+   else counters[level-1]=values[0]
+  }else{losses.add('自定义标题编号');return ''}
+  const parts=counters.filter(v=>Number.isSafeInteger(v))
+  if(!parts.length)return ''
+  return `<span data-text-color="blue">${parts.join('.')}${parts.length===1?'.':''}</span> `
+ }
+
  const convert = (n: Node): string => {
   if (n.nodeType === Node.TEXT_NODE) return escape(n.textContent || '')
   if (n.nodeType !== Node.ELEMENT_NODE) return ''
@@ -114,6 +131,17 @@ export function readXML(text: string) {
   if (tag === 'title') return ''
   if(tag==='latex')return equationSpan(el.textContent||'')
   if(tag==='countdown')return '<div data-type="countdown" '+Object.entries(countdownAttributes(countdownFromElement(el))).map(([key,value])=>key+'="'+escape(value)+'"').join(' ')+'></div>'
+  if(tag==='cite'&&el.getAttribute('type')==='user'){
+   const label=el.textContent?.trim()||el.getAttribute('name')||el.getAttribute('title')
+   if(!label)losses.add('未提供姓名的人员提及')
+   return `<span data-person-mention="true">${escape(label||'@未命名用户')}</span>`
+  }
+  if(tag==='whiteboard'){
+   const address=el.getAttribute('href')||el.getAttribute('url')||''
+   const label=escape(el.getAttribute('title')||el.textContent?.trim()||'暂时无法在飞书文档外展示此内容')
+   losses.add('画板仅保留原文入口或说明')
+   return `<p data-document-role="board">${/^https:\/\//i.test(address)?`<a href="${escape(address)}">${label}</a>`:label}</p>`
+  }
   if(tag==='cite'&&el.getAttribute('type')==='doc'){
    const docId=el.getAttribute('doc-id')||el.getAttribute('href')||''
    const label=el.textContent||'未命名文档'
@@ -140,9 +168,9 @@ export function readXML(text: string) {
   if(tag==='p'||/^h[1-9]$/.test(tag)){
    const level=Number(tag[1])
    if(level>5)losses.add('六级及以上标题转换为五级')
-   if(el.hasAttribute('seq'))losses.add('标题编号')
+   const marker=headingMarker(el,level)
    const output=tag==='p'?'p':`h${Math.min(level,5)}`
-   const {text,blocks}=splitText(),head=`<${output}${blockAttributes(el)}>${text}</${output}>`
+   const {text,blocks}=splitText(),head=`<${output}${blockAttributes(el)}>${marker}${text}</${output}>`
    return blocks?`<div data-type="nested">${head}${blocks}</div>`:head
   }
   if(tag==='checkbox'){
@@ -153,6 +181,10 @@ export function readXML(text: string) {
    let attrs=''
    if(tag==='a'){const url=el.getAttribute('href')||'';if(/^https?:\/\//.test(url))attrs=` href="${escape(url)}"`;else losses.add('相对路径或非网页链接')}
    if(tag==='blockquote')attrs+=blockAttributes(el,false)
+   if(tag==='ol'){
+    const start=el.getAttribute('start')||el.querySelector(':scope > li:first-child')?.getAttribute('seq')
+    if(start&&/^\d{1,9}$/.test(start))attrs+=` start="${start}"`
+   }
    if(tag==='li')attrs+=foldAttribute(el)
    if(tag==='span'){
     const color=el.getAttribute('text-color'),highlight=el.getAttribute('background-color')
@@ -164,7 +196,7 @@ export function readXML(text: string) {
     if(cell){attrs+=` colwidth="${cell.widths}"`;if(cell.colspan>1)attrs+=` colspan="${cell.colspan}"`;if(cell.rowspan>1)attrs+=` rowspan="${cell.rowspan}"`}
     const bg=el.getAttribute('background-color'),valign=el.getAttribute('vertical-align'),align=el.getAttribute('align');if(bg&&/^(?:(?:light-|medium-)?(?:gray|red|orange|yellow|green|blue|purple))$/.test(bg))attrs+=` data-cell-bg="${bg}"`;if(valign&&['middle','bottom'].includes(valign))attrs+=` data-cell-valign="${valign}"`;if(align&&['left','center','right'].includes(align))attrs+=` style="text-align:${align}"`
    }
-   const supported=tag==='span'?['text-color','background-color']:tag==='blockquote'?['align','text-color','background-color']:tag==='li'?['folded']:[]
+   const supported=tag==='span'?['text-color','background-color']:tag==='blockquote'?['align','text-color','background-color']:tag==='li'?['folded','seq']:tag==='ol'?['start']:[]
    if(!['a','td','th'].includes(tag)&&Array.from(el.attributes).some(attr=>!supported.includes(attr.name)))losses.add('颜色、对齐、折叠等块属性')
    const output=cell?.header?'th':tag
    return `<${output}${attrs}>${children()}</${output}>`
@@ -181,6 +213,25 @@ export function readXML(text: string) {
  const cover=coverSrc ? { src: coverSrc, x: Number(titleEl?.getAttribute('cover-x')) || 0, y: Number(titleEl?.getAttribute('cover-y')) || 0 } : undefined
  return {html:safeHTML(html),title,icon,cover,warning:'这是基础内容转换副本；完整 XML 原文件已保留。'+(losses.size?' 转换限制：'+Array.from(losses).join('、')+'。':' 原格式的高级样式可能与桌面端不同。')}
 }
+// The heading is for other Markdown readers. Only our explicit export marker
+// distinguishes it from an author's first section, even if the names match.
+const fileTitleMarker='<!-- mws:document-title -->'
+const markdownName=(title:string)=>(title.trim()||'未命名文档').replace(/[\\/:*?"<>|]/g,'-')
+
+export function markdownFile(title:string,body:string){
+ const heading=title.trim().replace(/[\r\n]+/g,' ')
+ const prefix=heading?'# '+heading+'\n\n'+fileTitleMarker+'\n\n':''
+ return {name:markdownName(heading)+'.md',content:prefix+body+'\n'}
+}
+
+export function markdownFileBody(title:string,text:string){
+ const heading=/^# ([^\r\n]{1,400})\r?\n\r?\n/.exec(text)
+ if(!heading||!text.startsWith(fileTitleMarker,heading[0].length))return {title,text}
+ const source=heading[1]
+ const body=text.slice(heading[0].length+fileTitleMarker.length).replace(/^\r?\n\r?\n/,'')
+ return {title:title===markdownName(source)?source:title,text:body}
+}
+
 export async function markdownFromHTML(html: string) {
  const root=new DOMParser().parseFromString(html,'text/html')
  for(const image of root.querySelectorAll('img')) {
@@ -191,13 +242,45 @@ export async function markdownFromHTML(html: string) {
    image.src=await new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=reject;r.readAsDataURL(blob)})
   }
  }
- const td=new TurndownService({headingStyle:'atx',codeBlockStyle:'fenced',bulletListMarker:'-'})
+ // Never serialize KaTeX's presentation tree, even inside retained rich HTML.
+ // A display equation's own centering is implicit in Markdown.
+ for(const equation of root.querySelectorAll<HTMLElement>('span[data-type=equation]')){
+  equation.textContent=equation.dataset.latex||''
+  const paragraph=equation.parentElement
+  if(equation.classList.contains('display-equation')&&paragraph?.matches('p')&&paragraph.childNodes.length===1&&paragraph.style.textAlign==='center'){
+   paragraph.style.removeProperty('text-align')
+  }
+ }
+ const td=new TurndownService({
+  headingStyle:'atx',codeBlockStyle:'fenced',bulletListMarker:'-',
+  blankReplacement:(_,node)=>{
+   // Markdown collapses blank lines. An empty paragraph between two blocks
+   // is deliberate spacing in the editor, including between adjacent grids.
+   if(node.nodeName==='P'&&!node.parentElement?.closest('li,td,th'))return '\n\n'+node.outerHTML+'\n\n'
+   return 'isBlock' in node&&node.isBlock?'\n\n':''
+  }
+ })
  td.use(gfm)
- td.keep(node=>['columns','callout','attachment','video','nested','countdown'].includes(node.getAttribute('data-type')||''))
+ td.keep(node=>['columns','callout','attachment','video','nested','countdown','whiteboard'].includes(node.getAttribute('data-type')||''))
  td.remove(node=>node.nodeName==='LABEL'&&node.parentElement?.getAttribute('data-type')==='taskItem')
+ // Retain HTML for formatting that has no lossless Markdown representation.
+ td.addRule('richInline',{filter:node=>node.matches('span[data-text-color],span[data-text-highlight],span[data-person-mention],u'),replacement:(_,node)=>(node as Element).outerHTML})
+ // CommonMark emphasis cannot open against punctuation inside a word.
+ // Rich spans add angle brackets that have the same effect in Chinese prose.
+ td.addRule('adjacentEmphasis',{filter:node=>{
+  if(!node.matches('strong,b,em,i'))return false
+  const text=node.textContent||''
+  return !!node.querySelector('span,u')||
+   (/^[\p{P}\p{S}]/u.test(text)&&/[\p{L}\p{N}]$/u.test(node.previousSibling?.textContent||''))||
+   (/[\p{P}\p{S}]$/u.test(text)&&/^[\p{L}\p{N}]/u.test(node.nextSibling?.textContent||''))
+ },replacement:(_,node)=>node.outerHTML})
+ td.addRule('richBlock',{filter:node=>
+  node.matches('[data-document-role],[data-block-bg],[data-block-color],:is(p,h1,h2,h3,h4,h5,h6,blockquote)[style*="text-align"]')||
+  (node.nodeName==='TABLE'&&!!node.querySelector('[data-cell-bg],[data-cell-valign],[rowspan]:not([rowspan="1"]),[colspan]:not([colspan="1"]),[colwidth]')),
+  replacement:(_,node)=>'\n\n'+(node as Element).outerHTML+'\n\n'})
  td.addRule('sizedImages',{filter:node=>node.nodeName==='IMG'&&(node.hasAttribute('width')||node.hasAttribute('height')),replacement:(_content,node)=>(node as Element).outerHTML})
  td.addRule('tasks',{filter:node=>node.nodeName==='LI'&&node.getAttribute('data-type')==='taskItem',replacement:(content,node)=>`\n- [${(node as Element).getAttribute('data-checked')==='true'?'x':' '}] ${content.trim()}\n`})
- td.addRule('equations',{filter:node=>node.nodeName==='SPAN'&&node.getAttribute('data-type')==='equation',replacement:(_content,node)=>{const latex=(node as Element).getAttribute('data-latex')||'';return latex.includes('\n')?'$$\n'+latex+'\n$$':'$'+latex+'$'}})
+ td.addRule('equations',{filter:node=>node.nodeName==='SPAN'&&node.getAttribute('data-type')==='equation',replacement:(_content,node)=>{const latex=(node as Element).getAttribute('data-latex')||'';return latex.includes('\n')||(node as Element).classList.contains('display-equation')?'$$\n'+latex+'\n$$':'$'+latex+'$'}})
  td.addRule('docLinks',{filter:node=>node.nodeName==='CITE'&&(node.getAttribute('type')==='doc'||node.getAttribute('data-type')==='doc-link'),replacement:(content,node)=>{const title=(node as Element).getAttribute('data-title')||content||'未命名文档';return `@${title}`}})
  return td.turndown(root.body.innerHTML)
 }

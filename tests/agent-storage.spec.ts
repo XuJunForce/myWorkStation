@@ -93,7 +93,7 @@ test('long channel uses bounded pages and keeps the draft while searching archiv
     await match.click()
     const thread = page.getByRole('complementary', { name: '线程' })
     await expect(thread.getByText('原始要求下的归档回复', { exact: true })).toBeVisible()
-    const reply = thread.getByRole('textbox', { name: '线程回复输入框' })
+    const reply = thread.getByRole('textbox', { name: '发送消息至消息列' })
     await reply.fill('归档后的跟进')
     await reply.press('Enter')
     await expect(thread.getByText('归档后的跟进', { exact: true })).toBeVisible()

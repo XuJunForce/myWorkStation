@@ -1,72 +1,106 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
 type knowledgeImageCandidate struct {
 	article, image int
+	vector         []float32
 	score          float64
 }
 
 const knowledgeImageQueryPrefix = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery: "
 
+var imageInventory = regexp.MustCompile(`(?:哪些|所有|全部|每一?张|各张)(?:的)?(?:原图|图片?|截图|配图|插图|照片)`)
+
 func (k *Knowledge) rankKnowledgeImages(ctx context.Context, query string, articles []knowledgeImageArticle) ([]knowledgeImageArticle, error) {
 	var candidates []knowledgeImageCandidate
-	var descriptions, names []string
-	// Sample across the ranked articles so one illustrated article cannot
-	// consume the entire reranking budget.
-	for image := 0; len(candidates) < 32; image++ {
-		exhausted := true
-		for i, article := range articles {
-			if image >= len(article.Images) {
-				continue
+	var hasVectors bool
+	terms := parseKnowledgeTerms(query)
+	// Listing originals is a document lookup. Relevance thresholds would
+	// discard pictures when the question has no subject to match.
+	if imageInventory.MatchString(query) {
+		for _, article := range articles {
+			match := knowledgeImageArticle{Title: article.Title, URL: article.URL}
+			for _, image := range article.Images {
+				if image.Asset != "" {
+					match.Images = append(match.Images, image)
+				}
+				if len(match.Images) == 6 {
+					break
+				}
 			}
-			exhausted = false
-			picture := article.Images[image]
-			if picture.Asset == "" {
-				continue
-			}
-			candidates = append(candidates, knowledgeImageCandidate{article: i, image: image})
-			descriptions = append(descriptions, picture.context)
-			names = append(names, picture.Asset)
-			if len(candidates) == 32 {
-				break
+			if len(match.Images) > 0 {
+				return []knowledgeImageArticle{match}, nil
 			}
 		}
-		if exhausted {
-			break
+		return nil, nil
+	}
+	k.mu.Lock()
+	k.lastQuery = time.Now()
+	indices := make([]knowledgeImageIndex, len(articles))
+	for i, article := range articles {
+		indices[i] = k.imageIndex[article.id]
+	}
+	k.mu.Unlock()
+	for i, article := range articles {
+		for j, image := range article.Images {
+			if image.Asset == "" {
+				continue
+			}
+			record := indices[i].Records[k.imageKey(image)]
+			candidate := knowledgeImageCandidate{article: i, image: j, vector: record.Vector}
+			// An exact term in a figure can lie beyond the shorter caption
+			// embedded offline. Match the entire OCR text before ranking.
+			caption := strings.ToLower(image.Title + "\n" + image.Alt + "\n" + record.OCR)
+			for _, word := range terms.phrases {
+				if strings.Contains(caption, word) {
+					candidate.score = 0.6
+					break
+				}
+			}
+			// Until backfill reaches this article, use captions and nearby
+			// text. Never run OCR or embed a document on the request path.
+			if len(record.Vector) == 0 && candidate.score == 0 {
+				description := strings.ToLower(image.context)
+				for _, word := range terms.phrases {
+					if strings.Contains(description, word) {
+						candidate.score = 0.52
+						break
+					}
+				}
+			} else if len(record.Vector) > 0 {
+				hasVectors = true
+			}
+			candidates = append(candidates, candidate)
 		}
 	}
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	ocr := k.knowledgeImageTextFromAssets(ctx, names)
-	input := []string{knowledgeImageQueryPrefix + query}
-	for i, description := range descriptions {
-		if text := ocr[names[i]]; text != "" {
-			description += "\n图中文字：" + text
+	if hasVectors {
+		vectors, err := k.embedKnowledgeImages(ctx, []string{knowledgeImageQueryPrefix + query})
+		if err != nil {
+			return nil, err
 		}
-		input = append(input, description)
-	}
-	vectors, err := k.embedKnowledgeImages(ctx, input)
-	if err != nil {
-		return nil, err
+		for i, candidate := range candidates {
+			if len(candidate.vector) > 0 {
+				candidates[i].score = max(candidate.score, CosineSimilarity(vectors[0], candidate.vector))
+			}
+		}
 	}
 	for i := range candidates {
-		candidates[i].score = CosineSimilarity(vectors[0], vectors[i+1]) + 0.025/float64(candidates[i].article+1)
+		candidates[i].score += 0.025 / float64(candidates[i].article+1)
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
 	const minScore = 0.45
@@ -134,66 +168,4 @@ func (k *Knowledge) embedKnowledgeImages(ctx context.Context, input []string) ([
 		}
 	}
 	return result.Embeddings, nil
-}
-
-// macOS Vision supplies screenshot text when available. Context and captions
-// still provide a useful vector when OCR isn't installed or can't read a file.
-func (k *Knowledge) knowledgeImageTextFromAssets(ctx context.Context, names []string) map[string]string {
-	text := map[string]string{}
-	if runtime.GOOS != "darwin" {
-		return text
-	}
-	script := filepath.Join("scripts", "knowledge-image-ocr.swift")
-	if _, err := os.Stat(script); err != nil {
-		return text
-	}
-	var pending, paths []string
-	seen := map[string]bool{}
-	k.mu.Lock()
-	for _, name := range names {
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		if cached, ok := k.imageOCR[name]; ok {
-			text[name] = cached
-		} else if len(pending) < 8 {
-			path := filepath.Join(k.root, "assets", name)
-			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
-				pending = append(pending, name)
-				paths = append(paths, path)
-			}
-		}
-	}
-	k.mu.Unlock()
-	if len(paths) == 0 {
-		return text
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	out, _ := exec.CommandContext(ctx, "/usr/bin/swift", append([]string{script}, paths...)...).Output()
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	var result []string
-	for scanner.Scan() && len(result) < len(pending) {
-		var value string
-		if json.Unmarshal(scanner.Bytes(), &value) != nil {
-			break
-		}
-		result = append(result, value)
-	}
-	if len(result) == 0 {
-		return text
-	}
-	k.mu.Lock()
-	if k.imageOCR == nil || len(k.imageOCR)+len(result) > 512 {
-		k.imageOCR = map[string]string{}
-	}
-	for i, value := range result {
-		name := pending[i]
-		value = knowledgeImageText(value, 260)
-		k.imageOCR[name] = value
-		text[name] = value
-	}
-	k.mu.Unlock()
-	return text
 }

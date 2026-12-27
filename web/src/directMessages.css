@@ -1,0 +1,352 @@
+/* DM rows keep the avatar, name and model aligned with the channel list. */
+.raft-shell {
+  --dm-hover: rgb(27 27 25 / 6%);
+  --dm-active: var(--raft-yellow);
+  --dm-muted: #726f64;
+  --dm-panel: var(--surface-card);
+  --dm-file: #f7f5ef;
+  --dm-focus: rgb(64 123 246 / 42%);
+}
+[data-theme='dark'] .raft-shell {
+  --dm-hover: rgb(255 255 255 / 7%);
+  --dm-active: #383835;
+  --dm-muted: #aaa9ac;
+  --dm-panel: #242422;
+  --dm-file: #2c2c2a;
+}
+.dm-sidebar { flex: none; min-width: 0; padding-bottom: 10px; }
+.dm-sidebar button, .dm-profile, .dm-details button, .raft-attachments button, .raft-draft-file button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+}
+.dm-sidebar :is(button, input):focus-visible, .dm-conversation button:focus-visible,
+.dm-profile:focus-visible, .raft-attachments :is(button, a):focus-visible, .raft-draft-file button:focus-visible {
+  outline: 3px solid var(--dm-focus);
+  outline-offset: 1px;
+}
+.aw-rail-head.dm-heading { padding: 10px 4px 5px; gap: 1px; }
+.dm-heading button, .dm-group button.raft-computer-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  height: 24px;
+  min-width: 24px;
+  gap: 3px;
+  color: var(--dm-muted);
+  border-radius: 7px;
+  font: inherit;
+}
+.dm-heading button:hover, .dm-group button.raft-computer-group-label:hover { background: var(--dm-hover); color: var(--raft-ink); }
+.dm-heading button svg, .dm-group .raft-computer-group-label svg { width: 14px; height: 14px; flex: none; }
+.dm-heading button:first-child { flex: 1; min-width: 0; justify-content: flex-start; font-weight: 650; font-size: 11.5px; }
+.dm-heading button:first-child svg, .dm-group .raft-computer-group-label svg { width: 12px; height: 12px; }
+.dm-heading button span, .dm-group .raft-computer-group-label span,
+.dm-detail-profile span :is(strong, small), .dm-menu button, .dm-conversation .raft-channel-title-btn,
+.raft-dm-tag, .raft-attachments strong, .raft-draft-file strong, .raft-image-viewer strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-group button.raft-computer-group-label {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  gap: 5px;
+  width: 100%;
+  padding: 0 9px;
+  justify-content: flex-start;
+  margin: 1px 0 2px;
+}
+.dm-group .raft-computer-group-label svg:last-child { margin-left: auto; }
+.dm-group .raft-computer-group-label small { font: inherit; white-space: nowrap; flex: none; }
+.dm-group + .dm-group { margin-top: 6px; }
+.dm-row {
+  min-height: 47px;
+  gap: 7px;
+  padding: 0 5px 0 7px;
+  margin-bottom: 1px;
+  color: var(--raft-ink);
+}
+.dm-row:hover, .dm-row:has([aria-haspopup][aria-expanded=true]) { background: var(--dm-hover); }
+.dm-row.active, .dm-row.active:hover { background: var(--dm-active); }
+.dm-row.dm-drop-target { box-shadow: inset 0 2px 0 var(--dm-focus); }
+button.dm-profile { display: inline-flex; flex-shrink: 0; padding: 0; border-radius: var(--surface-radius-sm); }
+.dm-row .aw-member { align-self: stretch; padding: 4px 0 4px 2px; }
+.dm-row .aw-member-text { gap: 1px; width: 100%; }
+.dm-row .aw-member-text strong { font-size: 13px; line-height: 17px; }
+.dm-row .aw-member-text small { display: flex; gap: 3px; font-size: 11.5px; color: var(--dm-muted); line-height: 15px; }
+.dm-row .aw-member-text small > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dm-row .aw-member-text small > span:last-child { flex-shrink: 0; max-width: 57%; }
+.dm-row .aw-member-text small > em { flex: none; }
+.dm-row.active .aw-member-text small { color: color-mix(in srgb, var(--raft-ink) 76%, transparent); }
+.dm-row .aw-member-text em { color: #b34962; font-style: normal; }
+[data-theme=dark] .dm-row .aw-member-text em { color: var(--raft-pink); }
+.dm-row .raft-dm-jump {
+  flex-shrink: 0;
+  min-width: 24px;
+  min-height: 26px;
+  padding: 2px 4px;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--dm-muted);
+}
+.dm-row .dm-open-chat {display:inline-flex;align-items:center;font-size:11px;gap:3px;color:var(--dm-muted);flex:none;padding:4px}
+.dm-row .raft-dm-jump {display:none}
+.dm-row:is(:hover,:focus-within) .raft-dm-jump {display:inline-flex;align-items:center}
+.dm-row .raft-dm-jump:hover { background: var(--dm-hover); color: var(--raft-ink); }
+.dm-badge {
+  min-width: 17px;
+  padding: 0 4px;
+  background: var(--raft-pink);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 17px;
+  color: var(--surface-on-accent);
+  font-variant-numeric: tabular-nums;
+}
+.dm-empty { display: flex; align-items: center; gap: 6px; color: var(--dm-muted); padding: 9px; font-size: 12px; }
+.dm-empty:hover { background: var(--dm-hover); }
+.raft-avatar-image, .raft-avatar > [data-slot=avatar-fallback]:has(img, svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.raft-avatar .raft-status-dot { box-sizing: border-box; border: 1.5px solid var(--surface-card); }
+.dm-menu, dialog.dm-picker {
+  color: var(--raft-ink);
+  background: var(--dm-panel);
+  border: 0;
+  border-radius: var(--surface-radius);
+  box-shadow: var(--surface-cover-shadow);
+  padding: 6px;
+  font-size: 13px;
+}
+.dm-menu { position: fixed; width: 192px; z-index: 200; max-height: calc(100vh - 16px); overflow: auto; }
+.dm-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--surface-radius-sm);
+  text-align: left;
+}
+.dm-menu button:disabled { opacity: .45; cursor: default; }
+.dm-menu button:not(:disabled):is(:hover, :focus), .dm-picker button[aria-selected=true],
+.dm-picker .dm-create:hover { background: var(--dm-hover); }
+.dm-menu button svg { width: 15px; height: 15px; flex: none; }
+.dm-menu button svg:last-child:not(:first-child), .dm-menu button[role=menuitemradio] svg { margin-left: auto; }
+.dm-menu form { display: flex; padding: 4px; gap: 4px; }
+.dm-menu input { width: 100%; min-width: 0; padding: 6px 8px; background: var(--surface-field); color: inherit; }
+.dm-menu form button { width: auto; }
+dialog.dm-picker { width: min(408px, 92vw); padding: 0; border-radius: var(--surface-radius-lg); }
+.dm-picker::backdrop { background: rgb(0 0 0 / 42%); }
+.dm-picker > div { padding: 18px; }
+.dm-picker header, .dm-picker label, .dm-picker button, .dm-detail-profile {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.dm-picker header { justify-content: space-between; margin-bottom: 13px; }
+.dm-picker h2 { margin: 0; font-size: 16px; }
+.dm-picker button { padding: 8px; border-radius: var(--surface-radius-sm); }
+.dm-picker label { border-radius: var(--surface-radius-sm); background: var(--surface-field); padding: 10px; }
+.dm-picker label:focus-within { box-shadow: 0 0 0 3px var(--dm-focus); }
+.dm-picker input[role=combobox] { outline: none; padding: 0; background: transparent; color: inherit; flex: 1; box-shadow: none; }
+.dm-picker [role=listbox] { overflow-y: auto; max-height: min(46vh, 400px); margin: 14px -4px 8px; }
+.dm-picker [role=option] { width: 100%; text-align: left; }
+.dm-picker button > small, .dm-picker p { font-size: 11px; color: var(--dm-muted); margin-left: auto; }
+.dm-picker p { padding: 12px; text-align: center; }
+.dm-picker .dm-create { width: 100%; padding: 10px 8px; font-weight: 600; }
+.dm-conversation .aw-channel-head { height: 46px; gap: 6px; padding: 0 14px 0 16px; }
+.dm-conversation .raft-channel-title-group > div, .dm-conversation h2 { min-width: 0; }
+.dm-conversation .raft-channel-title-btn { flex-shrink: 0; max-width: 60%; }
+.dm-conversation .raft-dm-tag { color: var(--dm-muted); font-size: 11.5px; font-weight: 500; background: transparent; padding: 0; }
+.dm-conversation .raft-header-right-tools { flex: none; gap: 4px; }
+.dm-conversation .raft-header-right-tools button { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
+.dm-conversation .raft-message-stream { padding: 14px 12px 10px; }
+.dm-conversation .raft-message-stream > * { flex-shrink: 0; }
+.dm-welcome { padding: clamp(40px, 12vh, 120px) 12px 28px; text-align: center; color: var(--dm-muted); font-size: 13px; }
+.dm-welcome h3 { color: var(--raft-ink); margin: 14px 0 3px; font-size: 18px; overflow-wrap: anywhere; }
+.dm-welcome > span, .dm-welcome p { overflow-wrap: anywhere; }
+.dm-welcome p { line-height: 1.65; margin: 12px auto; max-width: 460px; white-space: pre-wrap; }
+.dm-details .dm-detail-profile { width: 100%; text-align: left; justify-content: flex-start; padding: 10px 4px; }
+.dm-detail-profile > span:nth-child(2) { display: flex; min-width: 0; flex-direction: column; gap: 3px; flex: 1; }
+.dm-details p, .dm-detail-profile small, .dm-pins { color: var(--dm-muted); font-size: 12px; line-height: 1.6; }
+.dm-details .dm-pins button { flex-direction: column; width: 100%; text-align: left; align-items: flex-start; padding: 7px; color: var(--raft-ink); }
+.dm-details .dm-pins button:hover { background: var(--dm-hover); }
+.dm-pins span { overflow-wrap: anywhere; }
+.dm-pins time { font-size: 11px; color: var(--dm-muted); }
+
+.raft-quote {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: fit-content;
+  max-width: min(100%, 580px);
+  margin: 6px 0;
+  background: var(--dm-hover);
+  border-radius: var(--surface-radius-sm);
+  color: var(--dm-muted);
+}
+.raft-quote.draft { max-width: 100%; margin: 0 0 7px; }
+.raft-quote button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  min-width: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.raft-quote button:not(:disabled):hover { background: var(--dm-hover); cursor: pointer; }
+.raft-quote button + button, .raft-quote svg { flex: none; }
+.raft-quote strong, .raft-quote span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.raft-quote strong { flex: none; max-width: 30%; color: var(--raft-ink); }
+.raft-inline-reply-meta .raft-quote-inline { opacity: 0; height: 20px; width: 22px; margin-left: 3px; }
+.raft-inline-reply-card:is(:hover, :focus-within) .raft-quote-inline { opacity: 1; }
+.raft-msg-row:is(:focus-visible, :has(:focus-visible)) > .raft-msg-hover-bar { display: inline-flex; }
+.raft-msg-hover-bar .raft-hover-btn[aria-pressed=true] { color: var(--raft-pink); }
+
+/* Draft previews use object URLs. The chat and file list use the saved originals. */
+.raft-conversation-panel-footer, .raft-thread-pane > .raft-composer-box { flex-shrink: 0; min-width: 0; }
+.raft-composer-box { container-type: inline-size; }
+.raft-composer-box.expanded .raft-composer-input-row textarea { max-height: min(38vh, 400px); }
+.raft-composer-box:focus-within { outline: 2px solid var(--dm-focus); outline-offset: 1px; }
+.raft-composer-box.dragging { outline: 3px solid var(--dm-focus); }
+.raft-drop-hint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 0;
+  z-index: 10;
+  border-radius: inherit;
+  pointer-events: none;
+  font-weight: 600;
+  color: var(--raft-ink);
+  background: color-mix(in srgb, var(--dm-panel) 90%, transparent);
+}
+.raft-draft-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 7px;
+  overflow-y: auto;
+  max-height: min(21vh, 144px);
+  padding: 2px 0 6px;
+}
+.raft-draft-file, .raft-message-file a {
+  display: flex;
+  align-items: center;
+  padding: 7px;
+  gap: 9px;
+  min-width: 0;
+  text-decoration: none;
+  color: var(--raft-ink);
+  background: var(--dm-file);
+  border-radius: var(--surface-radius-sm);
+}
+.raft-draft-file { max-width: min(212px, 100%); }
+.raft-draft-file img { width: 52px; height: 46px; border-radius: 7px; object-fit: contain; }
+.raft-draft-file :is(img, button, svg), .raft-message-file svg { flex: none; }
+.raft-draft-file button { padding: 4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.raft-draft-file button:hover, .raft-message-file a:hover { background: var(--dm-hover); }
+.raft-draft-file span, .raft-message-file a span { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.raft-draft-file strong, .raft-message-file strong { font-size: 12px; font-weight: 550; }
+.raft-draft-file small, .raft-message-file small { color: var(--dm-muted); font-size: 11px; }
+.raft-attachments { display: flex; align-items: flex-start; flex-direction: column; gap: 7px; margin-top: 7px; min-width: 0; }
+.raft-attachment-grid {
+  width: min(100%, 592px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 122px), 1fr));
+  gap: 5px;
+}
+.raft-attachment-grid.single { display: block; width: auto; max-width: 100%; }
+.raft-attachment-grid button {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 2;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  background: var(--dm-file);
+  border-radius: var(--surface-radius-sm);
+  cursor: zoom-in;
+}
+.raft-attachment-grid img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.raft-attachment-grid:not(.single) img { position: absolute; inset: 0; }
+.raft-attachment-grid:not(.single) button:hover { background: var(--dm-hover); }
+.raft-attachment-grid.single button { width: auto; aspect-ratio: auto; }
+.raft-attachment-grid.single img { width: auto; height: auto; max-width: min(100%, 480px); max-height: min(40vh, 340px); object-fit: contain; }
+.raft-message-file { width: min(100%, 350px); }
+.raft-message-file :is(video, audio) { display: block; width: 100%; max-height: 260px; border-radius: var(--surface-radius-sm); margin-bottom: 4px; }
+.raft-message-file a { padding: 10px 12px; }
+dialog.raft-image-viewer {
+  padding: 0;
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  max-height: none;
+  max-width: none;
+  border-radius: var(--surface-radius);
+  background: transparent;
+  color: #fff;
+  border: 0;
+  overflow: hidden;
+}
+.raft-image-viewer::backdrop { background: rgb(10 10 12 / 92%); }
+.raft-image-viewer header { height: 46px; display: flex; gap: 12px; align-items: center; padding: 0 6px; }
+.raft-image-viewer header > strong { flex: 1; min-width: 0; font-size: 13px; }
+.raft-image-viewer :is(button, a) { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgb(255 255 255 / 12%); color: #fff; }
+.raft-image-viewer :is(button, a):hover { background: rgb(255 255 255 / 22%); }
+.raft-image-viewer svg { width: 18px; height: 18px; }
+.raft-image-stage { display: flex; overflow: auto; height: calc(100% - 50px); }
+.raft-image-stage > * { margin: auto; flex: none; }
+.raft-image-stage img { max-width: 100%; max-height: 100%; cursor: zoom-in; }
+.raft-image-stage.zoom img { max-width: none; max-height: none; cursor: zoom-out; }
+.raft-image-viewer .raft-image-prev, .raft-image-viewer .raft-image-next { position: absolute; top: 50%; background: rgb(44 44 44 / 85%); }
+.raft-image-prev { left: 8px; }
+.raft-image-next { right: 8px; }
+.raft-files-viewport { min-width: 0; }
+.raft-files-bar, .raft-files-bar strong, .raft-attachment-record header { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.raft-files-bar { justify-content: space-between; font-size: 13px; margin: 5px 0 16px; }
+.raft-files-bar input { padding: 7px 10px; font-size: 12px; max-width: 100%; color: inherit; background: var(--surface-field); }
+.raft-attachment-record { padding: 10px 0 18px; font-size: 13px; }
+.raft-attachment-record :is(time, button) { font-size: 12px; color: var(--dm-muted); }
+.raft-attachment-record header button { padding: 5px 9px; background: var(--dm-file); cursor: pointer; border-radius: var(--surface-radius-sm); }
+.raft-attachment-record header button:hover { background: var(--dm-hover); }
+.raft-conversation-files { padding-bottom: 14px; }
+.raft-files-empty { color: var(--dm-muted); font-size: 13px; text-align: center; padding: 16px; }
+.raft-message-stream .raft-msg-row .raft-msg-hover-bar:focus-within { display: inline-flex; }
+@container (max-width: 420px) {
+  .raft-composer-toolbar, .raft-composer-meta { flex-wrap: wrap; row-gap: 4px; }
+  .raft-composer-meta { gap: 6px; }
+  .raft-composer-meta .raft-check-label { font-size: 12px; }
+}
+@media (max-width: 1000px) {
+  .raft-workspace-grid.with-thread:has(.dm-conversation) { position: relative; grid-template-columns: 46px 242px minmax(0, 1fr); }
+  .raft-workspace-grid.with-thread:has(.dm-conversation) .raft-right-pane-shell {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(var(--raft-right-pane-width), 100%);
+    z-index: 25;
+    box-shadow: var(--surface-shadow-floating);
+  }
+  .raft-workspace-grid.with-thread:has(.dm-conversation) .raft-pane-resizer { display: none; }
+}
+@media (max-width: 820px) {
+  .dm-conversation .raft-dm-tag { display: none; }
+  .dm-conversation .raft-channel-title-btn { max-width: 100%; }
+  .dm-conversation .aw-channel-head { padding-inline: 9px; }
+  .dm-conversation .raft-composer-box { margin-inline: 9px; padding-inline: 10px; }
+}

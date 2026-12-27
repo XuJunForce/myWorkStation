@@ -75,7 +75,7 @@ func (h *AgentHub) newReminderLocked(aid, channel, thread, schedule, note string
 	}
 	if thread != "" {
 		m := h.message(thread)
-		if m == nil || m.Channel != channel {
+		if m == nil || m.Channel != channel || m.Recalled != "" || m.Thread != "" {
 			return AgentReminder{}, fmt.Errorf("提醒线程不存在")
 		}
 	}
@@ -83,13 +83,13 @@ func (h *AgentHub) newReminderLocked(aid, channel, thread, schedule, note string
 	if err != nil {
 		return AgentReminder{}, err
 	}
-	return AgentReminder{ID: id(), AgentID: aid, Channel: channel, Thread: thread, Note: clip(note, 200), Schedule: schedule, NextAt: next.Format(time.RFC3339), Repeat: repeat, Status: "active", Created: now()}, nil
+	return AgentReminder{ID: id(), Anchor: thread, AgentID: aid, Channel: channel, Thread: thread, Note: clip(note, 200), Schedule: schedule, NextAt: next.Format(time.RFC3339), Repeat: repeat, Status: "active", Created: now()}, nil
 }
 
 func (h *AgentHub) fireReminders(at time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	changed := false
+	changed := h.fireBotRulesLocked(at)
 	for i := range h.ws.Reminders {
 		rem := &h.ws.Reminders[i]
 		if rem.Status != "active" {
@@ -115,6 +115,11 @@ func (h *AgentHub) fireReminders(at time.Time) {
 		if at.Before(due) || !h.canReceiveLocked(rem.AgentID, rem.Channel) {
 			continue
 		}
+		if !h.validReminderAnchorLocked(*rem) {
+			rem.Status = "canceled"
+			changed = true
+			continue
+		}
 		previous := *rem
 		if rem.Repeat {
 			next, _, err := nextAgentReminder(rem.Schedule, at)
@@ -128,7 +133,7 @@ func (h *AgentHub) fireReminders(at time.Time) {
 		}
 		// Advancing the reminder and saving its pending job happen in one atomic
 		// workspace write, so restart cannot enqueue the same occurrence twice.
-		if !h.enqueueLocked(agentJob{agent: rem.AgentID, channel: rem.Channel, thread: rem.Thread, trigger: rem.ID + "@" + previous.NextAt, request: "定时跟进提醒：" + rem.Note}) {
+		if !h.enqueueLocked(agentJob{contextTask: rem.Discussion, agent: rem.AgentID, channel: rem.Channel, thread: rem.Thread, trigger: rem.ID + "@" + previous.NextAt, request: "定时跟进提醒：" + rem.Note}) {
 			*rem = previous
 			changed = true
 			continue
@@ -153,4 +158,94 @@ func (h *AgentHub) runReminders(ctx context.Context) {
 			h.fireReminders(at)
 		}
 	}
+}
+
+func (h *AgentHub) validReminderAnchorLocked(r AgentReminder) bool {
+	if r.Thread == "" {
+		return r.Discussion == "" && r.Anchor == ""
+	} // legacy channel schedules
+	root := h.message(r.Thread)
+	if root == nil || root.Recalled != "" || root.Channel != r.Channel || root.Thread != "" {
+		return false
+	}
+	if r.Anchor != "" && r.Anchor != r.Thread {
+		m := h.message(r.Anchor)
+		if m == nil || m.Channel != r.Channel || m.Thread != r.Thread || m.Recalled != "" {
+			return false
+		}
+	}
+	if r.Discussion != "" {
+		i := h.taskIdx(r.Discussion)
+		return i >= 0 && h.ws.Tasks[i].Thread == r.Thread && h.ws.Tasks[i].Channel == r.Channel
+	}
+	return true
+}
+
+func (h *AgentHub) ownsReminderLocked(j agentJob, r AgentReminder) bool {
+	if j.agent != r.AgentID || j.channel != r.Channel || r.Status != "active" {
+		return false
+	}
+	discussion := firstNonEmpty(j.taskID, j.contextTask)
+	if m := h.message(j.trigger); m != nil && m.Discussion {
+		discussion = m.TaskID
+	}
+	if r.Discussion != discussion {
+		return false
+	}
+	if r.Thread == j.thread {
+		return true
+	}
+	ci := h.channelIdx(j.channel)
+	return discussion == "" && ci >= 0 && h.ws.Channels[ci].IsDM && j.trigger == j.thread
+}
+
+// Directives can only manage this agent's own reminders in this conversation.
+func (h *AgentHub) applyReminderLocked(j agentJob, raw string) {
+	parts := strings.SplitN(raw, "|", 3)
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	reject := func(reason string) {
+		h.traceLocked(AgentTrace{TaskID: j.taskID, Actor: j.agent, Channel: j.channel, Action: "reminder_rejected", Reason: reason})
+	}
+	discussion := firstNonEmpty(j.taskID, j.contextTask)
+	if m := h.message(j.trigger); m != nil && m.Discussion {
+		discussion = m.TaskID
+	}
+	if len(parts) == 2 && (parts[0] == "取消" || strings.EqualFold(parts[0], "cancel")) {
+		for i := range h.ws.Reminders {
+			r := &h.ws.Reminders[i]
+			if r.ID == parts[1] && h.ownsReminderLocked(j, *r) {
+				r.Status = "canceled"
+				return
+			}
+		}
+		reject("未找到属于当前对话的有效提醒")
+		return
+	}
+	if len(parts) < 2 || parts[1] == "" {
+		reject("提醒需要明确时间和跟进内容")
+		return
+	}
+	rem, err := h.newReminderLocked(j.agent, j.channel, j.thread, parts[0], parts[1], time.Now())
+	if err != nil {
+		reject(err.Error())
+		return
+	}
+	rem.Discussion = discussion
+	if m := h.message(j.trigger); m != nil && (m.ID == j.thread || m.Thread == j.thread) {
+		rem.Anchor = m.ID
+	}
+	if len(parts) == 3 {
+		for i, old := range h.ws.Reminders {
+			if old.ID == parts[2] && h.ownsReminderLocked(j, old) {
+				rem.ID, rem.Anchor, rem.Thread, rem.Discussion, rem.Created = old.ID, old.Anchor, old.Thread, old.Discussion, old.Created
+				h.ws.Reminders[i] = rem
+				return
+			}
+		}
+		reject("未找到可调整的原提醒")
+		return
+	}
+	h.ws.Reminders = append(h.ws.Reminders, rem)
 }

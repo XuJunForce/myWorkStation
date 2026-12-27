@@ -3,7 +3,7 @@ import {expect,test} from '@playwright/test'
 test('countdown inserts from slash, edits duration and date, ticks, and supports one-step undo',async({page,request},testInfo)=>{
  await page.clock.install({time:new Date('2026-11-22T02:00:00+08:00')})
  await page.emulateMedia({colorScheme:'dark'})
- await page.goto('/')
+ await page.goto('/writing')
  await page.getByRole('button',{name:'新建文档',exact:true}).last().click()
  await page.getByRole('textbox',{name:'文档标题',exact:true}).fill('倒计时流程')
  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
@@ -51,7 +51,7 @@ test('countdown inserts from slash, edits duration and date, ticks, and supports
 })
 
 test('DocxXML countdown retains timing and labels and cancel leaves the prior settings',async({page})=>{
- await page.goto('/')
+ await page.goto('/writing')
  const xml='<title>导入倒计时</title><countdown duration="73" start-time="1" notify="false" color="#935AF6" timing="date" minutes="1" seconds="12" date="2031-02-04" time="07:12"/>'
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'倒计时.xml',mimeType:'application/xml',buffer:Buffer.from(xml)})
  const block=page.locator('.writing-area .countdown-block')

@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test'
 
 test('composer omits the document reference shortcut when switching from writing', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/writing')
   await page.getByRole('button', { name: '新建文档', exact: true }).last().click()
   const title = page.getByRole('textbox', { name: '文档标题', exact: true })
   await title.fill('引用回归测试')
   await expect(title).toHaveValue('引用回归测试')
 
-  const workspaces = page.getByRole('tablist', { name: '工作台能力切换', exact: true })
-  await workspaces.getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '多 Agent 群聊输入框', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /引用《/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '添加附件', exact: true })).toBeVisible()
@@ -25,7 +25,7 @@ test('1:1 Raft composer and @mention autocomplete dropdown match Figure 1', asyn
   await page.goto('/')
 
   // Switch to Multi-Agent Workspace
-  await page.getByRole('tablist', { name: '工作台能力切换', exact: true }).getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await expect(page.locator('.raft-shell')).toBeVisible()
 
   // Find the composer input
@@ -87,12 +87,14 @@ test('1:1 Raft composer and @mention autocomplete dropdown match Figure 1', asyn
   await expect(page.locator('.aw-msg.raft-msg-row').last()).toContainText('@测试成员甲 请协助评审系统架构')
 
   // Toggle dark mode to capture dark mode screenshot with mention popup
-  await page.getByRole('button', { name: '切换深色模式' }).click()
+  await page.getByRole('button', { name: '外观设置' }).click()
+  await page.getByRole('menuitemradio', { name: '深色' }).click()
   await page.waitForTimeout(400)
   await chatInput.fill('@')
   await chatInput.focus()
   await expect(suggestions).toBeVisible()
   await page.screenshot({ path: 'work/raft-composer-dark.png' })
   // Toggle back to light mode
-  await page.getByRole('button', { name: '切换深色模式' }).click()
+  await page.getByRole('button', { name: '外观设置' }).click()
+  await page.getByRole('menuitemradio', { name: '浅色' }).click()
 })

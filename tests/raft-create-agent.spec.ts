@@ -10,7 +10,7 @@ test('Create Agent exposes shared runtime configuration in dark mode', async ({ 
   await page.goto('/')
 
   // Switch to Multi-Agent Workspace
-  await page.getByRole('tablist', { name: '工作台能力切换', exact: true }).getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await expect(page.locator('.raft-shell')).toBeVisible()
 
   // Open Create Agent Modal via the rail bottom button
@@ -62,7 +62,10 @@ test('Create Agent exposes shared runtime configuration in dark mode', async ({ 
   await expect(claudeCodeOption.locator('.raft-ca-check-icon')).toBeVisible()
 
   await expect(runtimePopover.locator('.raft-ca-dropdown-option').filter({ hasText: 'Codex CLI' })).toBeVisible()
-  await expect(runtimePopover.getByRole('option', { name: 'DeepSeek API', exact: true })).toBeVisible()
+  const harness = computer.detectedRuntimes.find((r: {id:string}) => r.id === 'deepseek')
+  expect(harness.name).toBe('DeepSeek Harness')
+  await expect(runtimePopover.getByRole('option', { name: 'DeepSeek Harness', exact: true })).toHaveCount(harness.installed ? 1 : 0)
+  await expect(runtimePopover.getByRole('option', { name: 'DeepSeek API', exact: true })).toHaveCount(0)
 
   // Verify divider and action button
   await expect(runtimePopover.locator('.raft-ca-dropdown-divider')).toBeVisible()
@@ -123,7 +126,7 @@ test('1:1 Raft Create Agent Dialog renders in Light mode', async ({ page }) => {
   })
 
   await page.goto('/')
-  await page.getByRole('tablist', { name: '工作台能力切换', exact: true }).getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await expect(page.locator('.raft-shell')).toBeVisible()
 
   const createAgentBtn = page.getByRole('button', { name: '新建 Agent 队友', exact: true })

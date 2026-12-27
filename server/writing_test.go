@@ -412,3 +412,39 @@ func TestSPAFallbackRouting(t *testing.T) {
 		t.Errorf("API unknown route expected 404, got %d", w.Code)
 	}
 }
+
+func TestStaticBundlesDontFallBackToDocument(t *testing.T) {
+	app, dir := newTestApp(t)
+	dist := filepath.Join(dir, "dist")
+	if err := os.MkdirAll(filepath.Join(dist, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"index.html":                         "<!doctype html><title>workspace</title>",
+		"assets/WhiteboardEditor-current.js": "export default 'board'",
+	} {
+		if err := os.WriteFile(filepath.Join(dist, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := app.handler(dist)
+	for _, target := range []string{"/", "/writing/articles/a.b", "/writing/articles/123?open=board"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, newReq("GET", target, nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>workspace") || w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("expected revalidated app entry for %s, got %d %v", target, w.Code, w.Header())
+		}
+	}
+	for _, target := range []string{"/assets/WhiteboardEditor-expired.js", "/assets/index-missing.css?v=5", "/assets/font.woff2", "/assets/"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, newReq("GET", target, nil))
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "<title>workspace") || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected uncached missing asset for %s, got %d %v", target, w.Code, w.Header())
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, newReq("GET", "/assets/WhiteboardEditor-current.js", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "javascript") || w.Body.String() != "export default 'board'" {
+		t.Errorf("bad module response: %d %v", w.Code, w.Header())
+	}
+}

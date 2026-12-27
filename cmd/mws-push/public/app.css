@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+:root{font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;--bg:#faf9f6;--card:white;--ink:#242321;--secondary:#65615d;--field:#f4f3f0;--shadow:0 12px 44px #40301c0e;--accent:#ffd443;--focus:#3271d6;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#171717;--card:#242424;--ink:#f3f3f3;--secondary:#b5b5b5;--field:#343434;--shadow:0 12px 45px #0002;--focus:#6eaaff}}
+body{margin:0;color:var(--ink);background:var(--bg)}
+main{max-width:500px;margin:0 auto;padding:max(36px,env(safe-area-inset-top)) 20px max(30px,env(safe-area-inset-bottom))}
+header,.status,.eyebrow{display:flex;align-items:center;gap:10px}
+header{font-weight:700;letter-spacing:-.4px;font-size:19px;margin:0 5px clamp(26px,8vh,88px)}header img{border-radius:10px}
+section{background:var(--card);box-shadow:var(--shadow);border-radius:22px;padding:clamp(22px,6vw,32px)}
+.eyebrow,footer,p,small,#verify span,label,ol{font-size:14px;color:var(--secondary)}
+.eyebrow{font-weight:550;font-size:13px}.eyebrow span{opacity:.55}
+h1{font-size:clamp(23px,5vw,28px);letter-spacing:-.6px;line-height:1.4;margin:8px 0 10px}
+p{margin:0 0 18px}#feedback:empty{display:none}#feedback{margin:16px 0 0}
+input,button{width:100%;font:inherit;border:none;border-radius:12px;min-height:50px}
+button{background:var(--accent);color:#211d12;cursor:pointer;font-weight:630;margin-top:15px;padding:10px 16px}button:active{opacity:.83}
+button:disabled{cursor:wait;opacity:.55}button.secondary,input,#verify,.status{background:var(--field);color:var(--ink)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+input{padding:10px 14px;margin-top:6px}
+#code,#pin{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.075em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+#code{font-size:19px}#pin{display:block;font-size:clamp(30px,7vw,40px);margin:4px 0 6px}
+#verify,.status{border-radius:14px;padding:16px}#verify{text-align:center}.status i{background:var(--accent);width:10px;height:10px;border-radius:4px}.status b{font-size:15px;overflow-wrap:anywhere}
+footer{padding:22px 8px}footer p{font-size:13px;margin:0 0 8px}summary{font-size:13px;cursor:pointer;font-weight:550;margin-bottom:10px}
+ol{padding-left:21px;margin-bottom:0}li+li{margin-top:8px}

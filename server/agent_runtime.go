@@ -3,11 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,18 +51,19 @@ func (h *AgentHub) computerInfoLocked() ComputerInfo {
 	}{
 		{"claude", "Claude Code", "claude"},
 		{"codex", "Codex CLI", "codex"},
-		{"deepseek", "Built-in Pi (DeepSeek)", ""},
+		{"deepseek", "DeepSeek Harness", "dsh"},
 		{"doubao", "Doubao CLI", "doubao"},
 		{"hermes", "Hermes Agent", "hermes-agent"},
 	}
 	probes := make([]RuntimeProbe, 0, len(specs))
 	for _, s := range specs {
-		if s.bin == "" {
-			probes = append(probes, RuntimeProbe{ID: s.id, Name: s.name, Command: "Built-in HTTP Engine", Installed: true, Path: "builtin://deepseek-chat"})
-			continue
+		var path string
+		if s.id == "deepseek" {
+			path = h.detectHarness().path
+		} else {
+			path, _ = lookupCLI(s.bin)
 		}
-		p, err := lookupCLI(s.bin)
-		probes = append(probes, RuntimeProbe{ID: s.id, Name: s.name, Command: s.bin, Installed: err == nil, Path: p})
+		probes = append(probes, RuntimeProbe{ID: s.id, Name: s.name, Command: s.bin, Installed: path != "", Path: path})
 	}
 	return ComputerInfo{
 		ID:                "local",
@@ -84,21 +83,34 @@ func (h *AgentHub) computerInfoLocked() ComputerInfo {
 }
 
 func (h *AgentHub) runCLIIn(ctx context.Context, dir, name string, args ...string) (string, error) {
+	return h.runCLIWithInput(ctx, dir, nil, name, args...)
+}
+
+// Only a runner that actually started a process may label the turn as CLI.
+// Keep command lines, paths and environment values out of the activity log.
+type agentRunTraceKey struct{}
+
+func (h *AgentHub) runCLIWithInput(ctx context.Context, dir string, input io.Reader, name string, args ...string) (string, error) {
 	bin, err := lookupCLI(name)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if err == syscall.ESRCH {
-			return os.ErrProcessDone
+	var cmd *exec.Cmd
+	if h.botMode {
+		cmd = managedServiceCommandContext(ctx, bin, args...)
+	} else {
+		cmd = exec.CommandContext(ctx, bin, args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			if err == syscall.ESRCH {
+				return os.ErrProcessDone
+			}
+			return err
 		}
-		return err
+		cmd.WaitDelay = 2 * time.Second
 	}
-	cmd.WaitDelay = 2 * time.Second
+	cmd.Dir = dir
 	if config, ok := ctx.Value(memberRuntimeContextKey{}).(Agent); ok && len(config.Env) > 0 {
 		for _, pair := range cmd.Environ() {
 			key, _, _ := strings.Cut(pair, "=")
@@ -110,10 +122,36 @@ func (h *AgentHub) runCLIIn(ctx context.Context, dir, name string, args ...strin
 			cmd.Env = append(cmd.Env, key+"="+value)
 		}
 	}
-	cmd.Stdin = nil
+	env := cmd.Environ()
+	cmd.Env = []string{}
+	for _, pair := range env {
+		if strings.HasPrefix(pair, "MWS_SMTP_") || strings.HasPrefix(pair, "MWS_COLLAB_") {
+			continue
+		}
+		if ctx.Value(restrictedRunKey{}) == true {
+			key, _, _ := strings.Cut(pair, "=")
+			switch key {
+			case "PATH", "LANG", "LC_ALL", "LC_CTYPE", "USER", "HOME", "TMPDIR", "SHELL", "TERM", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
+			default:
+				continue
+			}
+		}
+		cmd.Env = append(cmd.Env, pair)
+	}
+	cmd.Stdin = input
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limitedWriter{w: &stdout, n: agentOutputLimit}, &limitedWriter{w: &stderr, n: 8 << 10}
 	err = cmd.Run()
+	if trace, _ := ctx.Value(agentRunTraceKey{}).(*AgentTrace); trace != nil && cmd.Process != nil {
+		trace.Execution = "cli"
+		if config, ok := ctx.Value(memberRuntimeContextKey{}).(Agent); ok && config.RuntimeCommand != "" {
+			trace.Execution = "custom"
+		}
+		if trace.Runtime == "codex" {
+			images, _ := ctx.Value(agentImagePathsKey{}).([]string)
+			trace.ImageCount = len(images)
+		}
+	}
 	out := strings.TrimSpace(reANSI.ReplaceAllString(stdout.String(), ""))
 	if ctx.Err() == context.DeadlineExceeded {
 		return "", fmt.Errorf("%s 运行超过 %v 已终止", name, agentCLITimeout)
@@ -157,7 +195,7 @@ func (h *AgentHub) runRealIn(ctx context.Context, ag Agent, prompt, dir string) 
 	ctx = context.WithValue(ctx, memberRuntimeContextKey{}, ag)
 	switch ag.Runtime {
 	case "deepseek":
-		return h.runDeepSeek(ctx, prompt)
+		return h.runHarness(ctx, dir, ag, prompt)
 	case "claude":
 		ag.Model = normalizeRuntimeModel(ag.Runtime, ag.Model)
 		args := []string{"-p", prompt, "--output-format", "text"}
@@ -184,7 +222,30 @@ func (h *AgentHub) runRealIn(ctx context.Context, ag Agent, prompt, dir string) 
 		}
 		f.Close()
 		defer os.Remove(f.Name())
-		args := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "-o", f.Name()}
+		sandbox := "read-only"
+		if room, ok := ctx.Value(botWorkerKey{}).(AgentChannel); ok && h.botMode && ctx.Value(restrictedRunKey{}) != true {
+			if !standardBotRuntime(ag) || dir != room.WorkspacePath || room.DMAgent != ag.ID || room.Archived {
+				return "", errWorkerUnavailable
+			}
+			if err := h.verifyBotWorker(ctx, room); err != nil {
+				return "", err
+			}
+			sandbox = "workspace-write"
+		}
+		args := []string{"exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "-o", f.Name()}
+		if sandbox == "workspace-write" {
+			args = append(args, "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable", "hooks", "--disable", "plugins", "--disable", "apps", "-c", "mcp_servers={}", "-c", "sandbox_workspace_write.network_access=false", "-c", "web_search=\"disabled\"")
+		}
+		if ctx.Value(restrictedRunKey{}) == true {
+			args = append(args, "--ephemeral", "--ignore-user-config", "--ignore-rules", "-c", "web_search=\"disabled\"", "-c", "project_doc_max_bytes=0", "-c", "mcp_servers={}")
+			for _, feature := range []string{"shell_tool", "unified_exec", "apps", "hooks", "plugins", "multi_agent", "view_image", "image_generation", "memories"} {
+				args = append(args, "--disable", feature)
+			}
+		}
+		images, _ := ctx.Value(agentImagePathsKey{}).([]string)
+		for _, image := range images {
+			args = append(args, "--image", image)
+		}
 		if ag.Model != "" {
 			args = append(args, "--model", ag.Model)
 		}
@@ -196,16 +257,18 @@ func (h *AgentHub) runRealIn(ctx context.Context, ag Agent, prompt, dir string) 
 		} else {
 			args = append(args, "-c", `service_tier="default"`)
 		}
-		args = append(args, prompt)
 		var out string
 		if ag.RuntimeCommand != "" {
+			args = append(args, prompt)
 			command, err := splitRuntimeCommand(ag.RuntimeCommand)
 			if err != nil {
 				return "", err
 			}
 			out, err = h.runCLIIn(ctx, dir, command[0], append(command[1:], args...)...)
 		} else {
-			out, err = h.runCLIIn(ctx, dir, "codex", args...)
+			// Keep the full DM or task transcript off the process command
+			// line. Explicit stdin also avoids the OS per-argument size limit.
+			out, err = h.runCLIWithInput(ctx, dir, strings.NewReader(prompt), "codex", append(args, "-")...)
 		}
 		if err != nil {
 			return "", err
@@ -248,6 +311,22 @@ func (h *AgentHub) runRealIn(ctx context.Context, ag Agent, prompt, dir string) 
 }
 
 func (h *AgentHub) runReal(ctx context.Context, ag Agent, prompt string) (string, error) {
+	if ctx.Value(restrictedRunKey{}) == true {
+		if ag.Runtime != "codex" {
+			return "", fmt.Errorf("文字协作仅支持 Codex CLI")
+		}
+		dir, e := os.MkdirTemp("", "mws-text-*")
+		if e != nil {
+			return "", e
+		}
+		defer os.RemoveAll(dir)
+		ag.RuntimeCommand = ""
+		ag.Env = nil
+		return h.runRealIn(ctx, ag, prompt, dir)
+	}
+	if _, worker := ctx.Value(botWorkerKey{}).(AgentChannel); worker && !standardBotRuntime(ag) {
+		return "", errWorkerUnavailable
+	}
 	dir := h.Workdir
 	if path, _ := ctx.Value(channelWorkspaceKey{}).(string); path != "" {
 		workspace, err := resolveChannelWorkspace(path)
@@ -255,59 +334,29 @@ func (h *AgentHub) runReal(ctx context.Context, ag Agent, prompt string) (string
 			return "", err
 		}
 		dir = workspace.dir
+	} else if h.botMode {
+		home, err := h.botHome(ag)
+		if err != nil {
+			return "", err
+		}
+		dir = home
 	}
 	return h.runRealIn(ctx, ag, prompt, dir)
-}
-
-func (h *AgentHub) runDeepSeek(ctx context.Context, prompt string) (string, error) {
-	key := ""
-	if h.DeepSeekKey != nil {
-		key = h.DeepSeekKey()
-	}
-	if key == "" {
-		return "", errors.New("未配置 DeepSeek API Key，请在「数据监控 → 设置」中填写")
-	}
-	model := "deepseek-chat"
-	if config, ok := ctx.Value(memberRuntimeContextKey{}).(Agent); ok && normalizeRuntimeModel(config.Runtime, config.Model) != "" {
-		model = normalizeRuntimeModel(config.Runtime, config.Model)
-	}
-	body, _ := json.Marshal(map[string]any{
-		"model":    model,
-		"messages": []map[string]string{{"role": "user", "content": prompt}},
-		"stream":   false,
-	})
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.deepseek.com/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", errors.New("连接 DeepSeek 接口失败")
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("DeepSeek API 返回 %d：%s", resp.StatusCode, clip(string(raw), 200))
-	}
-	var parsed struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Choices) == 0 {
-		return "", errors.New("解析 DeepSeek 响应失败")
-	}
-	return parsed.Choices[0].Message.Content, nil
 }
 
 // MockAgentRunner is a deterministic offline runtime for tests and demos.
 // "交接 @x" in the request triggers a handoff, "记住" writes memory and
 // "需审批" asks for approval.
 func MockAgentRunner(ctx context.Context, ag Agent, prompt string) (string, error) {
+	if trace, _ := ctx.Value(agentRunTraceKey{}).(*AgentTrace); trace != nil {
+		trace.Execution, trace.Runtime, trace.Model, trace.Reasoning = "mock", "mock", "", ""
+	}
+	if ctx.Value(restrictedRunKey{}) == true && strings.HasPrefix(prompt, "只根据以下本地资料整理。") {
+		if strings.Contains(prompt, "原 MEMORY.md：") {
+			return `{"memory":"【模拟】偏好简明的任务进度说明。"}`, nil
+		}
+		return `{"suggestions":[{"title":"核对近期工作","description":"【模拟】检查还需要你确认的事项。"}]}`, nil
+	}
 	req := prompt
 	if i := strings.LastIndex(prompt, "本次请求："); i >= 0 {
 		req = prompt[i+len("本次请求："):]

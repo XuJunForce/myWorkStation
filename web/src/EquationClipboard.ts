@@ -13,6 +13,27 @@ export function containsEquation(fragment:Fragment){let found=false;fragment.des
 export function equationPlainText(fragment:Fragment){return fragment.textBetween(0,fragment.size,'\n',node=>node.type.name==='equation'?node.attrs.latex:node.type.name==='hardBreak'?'\n':'')}
 export function readEquationClipboard(schema:Schema,text:string){try{const json=JSON.parse(text);if(json.version!==1)return null;const slice=Slice.fromJSON(schema,json.slice);slice.content.forEach(node=>node.check());const depth=(node:import('@tiptap/pm/model').Node|null)=>{let n=0;while(node&&!node.isLeaf){n++;node=node.firstChild}return n};if(!Number.isInteger(slice.openStart)||!Number.isInteger(slice.openEnd)||slice.openStart<0||slice.openEnd<0||slice.openStart>depth(slice.content.firstChild)||slice.openEnd>depth(slice.content.lastChild))return null;return containsEquation(slice.content)?slice:null}catch{return null}}
 export function pasteLiteralText(view:EditorView,text:string){if(!text)return;const selection=view.state.selection,tr=closeHistory(view.state.tr),literal=text.replace(/\r\n?/g,'\n');if(selection instanceof BlockSelection)tr.setSelection(TextSelection.near(tr.doc.resolve(selection.to),-1));let code=false;for(let d=1;d<=tr.selection.$from.depth;d++)if(tr.selection.$from.node(d).type.spec.code)code=true;if(code||!literal.includes('\n'))tr.insertText(literal);else{const paragraphs=literal.split('\n').map(line=>view.state.schema.nodes.paragraph.create(null,line?view.state.schema.text(line):null));tr.replaceSelection(new Slice(Fragment.fromArray(paragraphs),1,1))}view.dispatch(tr.scrollIntoView().setMeta('paste',true))}
+// Open HTML slices discard the first paragraph's alignment and block role
+// when ProseMirror merges it with an empty paragraph. Replace that paragraph
+// as a whole when its container accepts all of the incoming blocks.
+function pasteFeishu(view:EditorView,html:string){
+ const {selection,schema}=view.state
+ const {$from}=selection
+ if(selection instanceof TextSelection&&selection.empty&&$from.parent.type===schema.nodes.paragraph&&$from.parent.content.size===0){
+  const fragment=document.createElement('template')
+  fragment.innerHTML=html
+  const parsed=ProseMirrorParser.fromSchema(schema).parse(fragment.content)
+  const index=$from.index(-1)
+  if(parsed.content.size&&$from.node(-1).canReplace(index,index+1,parsed.content)){
+   const start=$from.before()
+   const tr=closeHistory(view.state.tr).replaceWith(start,$from.after(),parsed.content)
+   tr.setSelection(TextSelection.near(tr.doc.resolve(start+parsed.content.size),-1))
+   view.dispatch(tr.scrollIntoView().setMeta('paste',true).setMeta('uiEvent','paste'))
+   return true
+  }
+ }
+ return view.pasteHTML(html)
+}
 // view.rs::copy_selection / paste: plain source plus private rich metadata.
 // HTML carries the same equation attrs when a browser drops the custom format.
 export const EquationClipboard=Extension.create<{
@@ -32,7 +53,7 @@ export const EquationClipboard=Extension.create<{
   if(code){if(internal&&selection instanceof BlockSelection)view.dispatch(view.state.tr.setSelection(afterBlocks));return false}
   if(!internal){
    const feishu=normalizeFeishuClipboardHTML(html,text)
-   if(feishu&&view.pasteHTML(feishu.html)){
+   if(feishu&&pasteFeishu(view,feishu.html)){
     event.preventDefault()
     if(feishu.images.length)void imageImporter.import(view,feishu.images)
     return true

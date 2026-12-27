@@ -13,7 +13,7 @@ func TestDirectedOpinionCannotStartCollaboration(t *testing.T) {
 	var calls atomic.Int32
 	a.agents.Runner = func(_ context.Context, ag Agent, prompt string) (string, error) {
 		calls.Add(1)
-		if ag.Handle != "reviewbot" || !strings.Contains(prompt, "本轮只需要回复意见") {
+		if ag.Handle != "reviewbot" || !strings.Contains(prompt, "不执行操作或创建任务") || strings.Contains(prompt, "\n协作协议（") {
 			t.Errorf("wrong recipient or intent: %s", ag.Handle)
 		}
 		return "我建议先检查保存错误。\nCLAIM: true\nSUBTASK: @codex 执行检查\nHANDOFF: @codex 接手\nMEMORY: should not be saved\nREMINDER: 每日 08:00 | 检查", nil

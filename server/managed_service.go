@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,21 +10,49 @@ import (
 	"time"
 )
 
+// Both the workstation and its test binary launch supervisors by re-executing themselves.
+func runManagedMode() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--mws-managed-agent":
+			os.Exit(runManagedWithGrace(os.Args[2:], 10*time.Second))
+		case "--mws-watch-disk":
+			os.Exit(watchDisk())
+		}
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--mws-managed-service" {
+		os.Exit(runManagedService(os.Args[2:]))
+	}
+}
+
 // Each upstream runs behind a small watchdog. Even an ungraceful workstation
 // exit must release its children and their listening ports.
 func managedServiceCommand(program string, args ...string) *exec.Cmd {
+	return managedServiceCommandContext(context.Background(), program, args...)
+}
+
+func managedServiceCommandContext(ctx context.Context, program string, args ...string) *exec.Cmd {
 	executable, err := os.Executable()
 	if err != nil {
 		// Let Start report the executable lookup failure through the usual UI path.
 		executable = ""
 	}
-	watchdog := exec.Command(executable, append([]string{"--mws-managed-service", program}, args...)...)
+	watchdog := exec.CommandContext(ctx, executable, append([]string{"--mws-managed-service", program}, args...)...)
 	// Remain alive to reap the service when the launching terminal hangs up.
 	watchdog.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if ctx.Done() != nil {
+		// Ask the supervisor to reap its process group. Killing the supervisor
+		// directly would strand its child when an individual turn is stopped.
+		watchdog.Cancel = func() error { return watchdog.Process.Signal(syscall.SIGTERM) }
+		watchdog.WaitDelay = 5 * time.Second
+	}
 	return watchdog
 }
 
 func runManagedService(args []string) int {
+	return runManagedWithGrace(args, 3*time.Second)
+}
+func runManagedWithGrace(args []string, grace time.Duration) int {
 	if len(args) == 0 {
 		return 2
 	}
@@ -66,7 +95,7 @@ wait:
 	if !exited {
 		select {
 		case result = <-done:
-		case <-time.After(3 * time.Second):
+		case <-time.After(grace):
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			result = <-done
 		}

@@ -1,8 +1,11 @@
+import {isMacLineMovement} from './documentKeys'
 import {useEffect,useRef,useSyncExternalStore} from 'react'
 export type ShortcutAction=typeof shortcutDefinitions[number]['id']
 type Definition={id:string;title:string;en:string;group:number;keys:string[];editor?:boolean}
 export const shortcutDefinitions:Definition[]=[
  {id:'NewDoc',title:'新建文档',en:'New document',group:0,keys:['mod+n','mod+alt+n']},{id:'OpenSettings',title:'打开设置',en:'Open settings',group:0,keys:['mod+,']},{id:'GoHome',title:'返回主页',en:'Go home',group:0,keys:['mod+alt+Home']},{id:'ToggleSidebar',title:'展开 / 收起侧栏',en:'Toggle sidebar',group:0,keys:['mod+]','mod+\\']},{id:'FocusSearch',title:'搜索文档',en:'Search documents',group:0,keys:['mod+j']},{id:'ToggleShortcuts',title:'查看快捷键',en:'Show shortcuts',group:0,keys:['mod+/']},
+ {id:'AddComment',title:'添加评论',en:'Add comment',group:1,keys:['mod+alt+m']},
+ {id:'ReviewMode',title:'修订模式',en:'Suggest changes',group:1,keys:['mod+alt+x']},
  {id:'ImportDoc',title:'导入文档',en:'Import documents',group:1,keys:['mod+shift+i']},{id:'Save',title:'保存文档',en:'Save document',group:1,keys:['mod+s']},{id:'EditMode',title:'编辑模式',en:'Edit mode',group:1,keys:['ctrl+alt+e']},{id:'ReadMode',title:'阅读模式',en:'Reading mode',group:1,keys:['ctrl+alt+v']},{id:'FindInDoc',title:'文档内查找',en:'Find in document',group:1,keys:['mod+f']},{id:'ReplaceInDoc',title:'查找和替换',en:'Find and replace',group:1,keys:['mod+shift+h']},{id:'Print',title:'打印',en:'Print',group:1,keys:['mod+p']},
  ...[['Undo','撤销','Undo',['mod+z']],['Redo','重做','Redo',['mod+shift+z','mod+y']],['CopyMarkdown','复制为 Markdown','Copy as Markdown',/Mac/i.test(navigator.platform)?['mod+shift+c']:['mod+alt+shift+c']],['Link','插入链接','Insert link',['mod+k']]].map(([id,title,en,keys])=>({id,title,en,keys,group:2,editor:true} as Definition)),
  ...[['Bold','加粗','Bold','mod+b'],['Italic','斜体','Italic','mod+i'],['Underline','下划线','Underline','mod+u'],['Strike','删除线','Strikethrough','mod+shift+x'],['InlineCode','行内代码','Inline code',/Mac/i.test(navigator.platform)?'meta+ctrl+c':'ctrl+shift+c']].map(([id,title,en,key])=>({id,title,en,group:3,keys:[key],editor:true})),
@@ -34,6 +37,8 @@ export function useShortcutDispatcher(actions:Record<string,(titleTarget:boolean
  useEffect(()=>{let pending:string[]=[],timer:ReturnType<typeof setTimeout>;const clear=()=>{pending=[];clearTimeout(timer)}
  const handler=(e:KeyboardEvent)=>{if(!enabledRef.current){clear();return}if(e.defaultPrevented||e.repeat||e.isComposing||document.documentElement.dataset.shortcutRecording==='true')return;const stroke=strokeOf(e);if(!stroke)return
  const target=e.target as Element|undefined
+ if(isMacLineMovement(e)&&target?.closest?.('.doc-title,.writing-area')){clear();return}
+ if(target?.closest?.('.writing-board')){clear();return}
  const editorTarget=!!target?.closest?.('.writing-area'),titleTarget=target?.matches?.('textarea.doc-title')===true
  const candidates=shortcutDefinitions.filter(d=>!d.editor||editorTarget||titleTarget&&(d.id==='Undo'||d.id==='Redo'))
  let sequence=[...pending,stroke];let found=candidates.flatMap(d=>bindings(d.id).filter(key=>overlaps(sequence.join(' '),key)).map(key=>({d,key})));if(!found.length&&pending.length){clear();sequence=[stroke];found=candidates.flatMap(d=>bindings(d.id).filter(key=>overlaps(stroke,key)).map(key=>({d,key})))}

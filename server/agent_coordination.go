@@ -35,7 +35,7 @@ func (h *AgentHub) requestTakeoverLocked(ti int, agent, reason string) error {
 		return fmt.Errorf("申请人不可用或未加入任务频道")
 	}
 	agent = h.ws.Agents[ai].ID
-	if h.threadPausedLocked(t.Thread) {
+	if h.turnPausedLocked(t.Thread, t.ID, "") {
 		return fmt.Errorf("任务已暂停，请先继续任务")
 	}
 	if t.Status == "done" || t.Status == "closed" || t.LockAssignee {
@@ -72,7 +72,7 @@ func (h *AgentHub) requestTakeoverLocked(ti int, agent, reason string) error {
 
 func (h *AgentHub) decideTakeoverLocked(ti int, actor string, accept bool, reason string) error {
 	t := &h.ws.Tasks[ti]
-	if h.threadPausedLocked(t.Thread) {
+	if h.turnPausedLocked(t.Thread, t.ID, "") {
 		return fmt.Errorf("任务已暂停，请先继续任务")
 	}
 	if t.Takeover == nil || t.Takeover.Revision != t.Revision {
@@ -155,6 +155,9 @@ type AgentRouting struct {
 
 // Only channel members may execute in its context, including on handoff.
 func (h *AgentHub) canReceiveLocked(aid, channel string) bool {
+	if h.botMode && h.ws.Bots.Disabled {
+		return false
+	}
 	ai, ci := h.agentIdx(aid), h.channelIdx(channel)
 	if ai < 0 || ci < 0 {
 		return false

@@ -117,4 +117,31 @@ export function tableAtSelection(editor:Editor):{node:PMNode;pos:number;start:nu
 export function tableCells(editor:Editor){const s=editor.state.selection;const result:{node:PMNode;pos:number}[]=[];if(s instanceof CellSelection)s.forEachCell((node,pos)=>result.push({node,pos}));else {const t=tableAtSelection(editor);if(t){for(let d=s.$from.depth;d>0;d--)if(['tableCell','tableHeader'].includes(s.$from.node(d).type.name)){result.push({node:s.$from.node(d),pos:s.$from.before(d)});break}}}return result}
 export function setTableCellAttribute(editor:Editor,key:string,value:unknown){if(!editor.isEditable)return;const tr=editor.state.tr;for(const {pos,node} of tableCells(editor))tr.setNodeMarkup(pos,undefined,{...node.attrs,[key]:value});editor.view.dispatch(tr);editor.view.focus()}
 export function distributeTable(editor:Editor){if(!editor.isEditable)return;const t=tableAtSelection(editor);if(!t)return;const element=editor.view.nodeDOM(t.pos) as HTMLElement|null,table=element?.matches('table')?element:element?.querySelector('table');const width=Math.max(50,Math.round((table?.getBoundingClientRect().width||t.map.width*120)/t.map.width));const tr=editor.state.tr;t.node.descendants((node,offset)=>{if(['tableCell','tableHeader'].includes(node.type.name))tr.setNodeMarkup(t.start+offset,undefined,{...node.attrs,colwidth:Array(node.attrs.colspan||1).fill(width)})});editor.view.dispatch(tr);editor.view.focus()}
-export function colorSelectedText(editor:Editor,key:'color'|'highlight',value:string|null){if(!editor.isEditable)return;const {selection,schema}=editor.state,tr=editor.state.tr,type=schema.marks.sourceTextColor;for(const { $from,$to } of selection.ranges){editor.state.doc.nodesBetween($from.pos,$to.pos,(node,pos)=>{if(!node.isText)return;const from=Math.max(pos,$from.pos),to=Math.min(pos+node.nodeSize,$to.pos),attrs={...node.marks.find(m=>m.type===type)?.attrs,[key]:value};tr.removeMark(from,to,type);if(attrs.color||attrs.highlight)tr.addMark(from,to,type.create(attrs))})}editor.view.dispatch(tr);editor.view.focus()}
+// Preserve the other attribute on each individual run, including mixed selections.
+export function colorSelectedText(editor:Editor,key:'color'|'highlight'|'both',value:string|null){
+ if(!editor.isEditable)return
+ const {selection,schema,storedMarks,doc}=editor.state
+ const type=schema.marks.sourceTextColor
+ const tr=closeHistory(editor.state.tr)
+ const updated=(marks:typeof selection.$from.parent.marks)=>{
+  const attrs=key==='both'?{}:{...type.isInSet(marks)?.attrs,[key]:value}
+  return attrs.color||attrs.highlight?type.create(attrs):null
+ }
+ if(selection instanceof TextSelection&&selection.empty){
+  if(!selection.$from.parent.type.allowsMarkType(type))return
+  const mark=updated(storedMarks||selection.$from.marks())
+  tr.removeStoredMark(type)
+  if(mark)tr.addStoredMark(mark)
+ }else for(const {$from,$to} of selection.ranges){
+  doc.nodesBetween($from.pos,$to.pos,(node,pos,parent)=>{
+   if(!node.isText||!parent?.type.allowsMarkType(type)||node.marks.some(m=>m.type.excludes(type)&&m.type!==type))return
+   const from=Math.max(pos,$from.pos),to=Math.min(pos+node.nodeSize,$to.pos)
+   const previous=type.isInSet(node.marks),mark=updated(node.marks)
+   if(from>=to||(!previous&&!mark)||(mark&&previous?.eq(mark)))return
+   tr.removeMark(from,to,type)
+   if(mark)tr.addMark(from,to,mark)
+  })
+ }
+ if(tr.docChanged||tr.storedMarksSet)editor.view.dispatch(tr)
+ editor.view.focus()
+}

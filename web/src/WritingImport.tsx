@@ -1,6 +1,7 @@
 import {useEffect,useRef,type DragEvent} from 'react'
 import {createPortal} from 'react-dom'
 import {FileCode,FileText,Folder} from 'lucide-react'
+import {markdownFileBody,readMarkdown} from './formats'
 
 export type ImportFile={file:File;path:string}
 export type ImportNode={name:string;children:ImportNode[]}|ImportFile
@@ -90,6 +91,54 @@ function pathInSelection(path:string,source:string){
  try{const url=new URL(source,location);return url.origin===location.origin?decodeURIComponent(url.pathname.slice(1)):''}catch{return ''}
 }
 
+const documentBytes=10*1024*1024
+const portableMarkdownBytes=64*1024*1024
+
+export async function readImportText(file:File){
+ const xml=/\.xml$/i.test(file.name)
+ if(xml&&file.size>documentBytes)throw new Error('文档不能超过 10MB')
+ if(file.size>portableMarkdownBytes)throw new Error('含内嵌图片的 Markdown 文件不能超过 64MB')
+ const title=file.name.replace(/\.(md|markdown|xml)$/i,'')
+ const text=(await file.text()).replace(/^\uFEFF/,'')
+ return xml?{title,text}:markdownFileBody(title,text)
+}
+
+// Keep binary payloads out of the Markdown parser. Only URLs that actually
+// become image sources are attachments. Fenced examples remain literal text.
+function markdownWithImages(text:string){
+ const prefix='data:image/png;base64,'+crypto.randomUUID().replaceAll('-','')
+ const images=new Map<string,string>()
+ const compact=text.replace(/data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/]+={0,2}/gi,src=>{
+  const key=prefix+images.size+'='
+  images.set(key,src)
+  return key
+ })
+ const tooLarge=()=>new Error('Markdown 正文不能超过 10MB')
+ let bytes=new Blob([compact]).size
+ if(bytes>documentBytes)throw tooLarge()
+ const template=document.createElement('template')
+ template.innerHTML=readMarkdown(compact)
+ const sources=new Set(Array.from(template.content.querySelectorAll('img[src]'),img=>img.getAttribute('src')))
+ for(const [key,src] of images){
+  if(!sources.has(key))bytes+=src.length-key.length
+ }
+ if(bytes>documentBytes)throw tooLarge()
+ const restore=(html:string)=>images.size?html.replace(new RegExp(prefix+'\\d+=','g'),key=>images.get(key)??key):html
+ return {template,images,restore}
+}
+
+function embeddedImage(src:string){
+ const comma=src.indexOf(',')
+ const mime=src.slice(5,src.indexOf(';')).toLowerCase().replace('image/jpg','image/jpeg')
+ const base64=src.slice(comma+1)
+ if(base64.length>Math.ceil(20*1024*1024/3)*4)throw new Error('内嵌图片不能超过 20MB')
+ let binary:string
+ try{binary=atob(base64)}catch{throw new Error('内嵌图片编码无效')}
+ const bytes=new Uint8Array(binary.length)
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
+ return new File([bytes],'image.'+mime.slice(6),{type:mime})
+}
+
 // Quiet.md resolves standalone Obsidian embeds relative to the note, then the vault.
 export function importImageResolver(files:ImportFile[],upload:(file:File)=>Promise<string>){
  const resources=new Map(files.map(entry=>[entry.path,entry.file]))
@@ -116,11 +165,19 @@ export function importImageResolver(files:ImportFile[],upload:(file:File)=>Promi
   configPaths.set(vault,result)
   return result
  }
- return async(html:string,path:string)=>{
-  const template=document.createElement('template');template.innerHTML=html
+ return async(text:string,path:string)=>{
+  const {template,images,restore}=markdownWithImages(text)
+  const localized=new Map<string,string>()
   let missing=false
   for(const image of template.content.querySelectorAll('img[src]')){
    const src=image.getAttribute('src')||''
+   const embedded=images.get(src)
+   if(embedded){
+    const url=localized.get(embedded)??await upload(embeddedImage(embedded))
+    localized.set(embedded,url)
+    image.setAttribute('src',url)
+    continue
+   }
    if(/^(?:https?:|data:|\/\/)/i.test(src))continue
    const url=await asset(pathInSelection(path,src))
    if(url)image.setAttribute('src',url);else missing=true
@@ -155,7 +212,7 @@ export function importImageResolver(files:ImportFile[],upload:(file:File)=>Promi
    if(Number.isFinite(width)&&width>0)image.setAttribute('width',String(width))
    paragraph.replaceWith(image)
   }
-  return {html:template.innerHTML,missing}
+  return {html:restore(template.innerHTML),missing}
  }
 }
 

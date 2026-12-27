@@ -1,0 +1,12 @@
+[Unit]
+Description=Workstation Web Push companion socket
+
+[Socket]
+ListenStream=/run/mws-push.sock
+SocketUser=www-data
+SocketGroup=www-data
+SocketMode=0600
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

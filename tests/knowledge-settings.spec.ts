@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test'
 const status={state:'ready',embeddingModel:'qwen3-embedding:8b',embeddingReady:true,ollamaError:'',total:10,indexed:4,pending:6,syncing:true,progress:'正在索引：开始指南',error:'',autoSync:true}
 
 test('knowledge settings show live indexing progress and open the workspace',async({page})=>{
- let current={...status}
+ let current={...status,images:{total:18,indexed:7,running:true}}
  await page.route('**/api/knowledge',route=>route.fulfill({json:current}))
  await page.route('**/api/knowledge/session',route=>route.fulfill({status:503,json:{error:'Open WebUI 正在启动，请稍候'}}))
  await page.goto('/writing')
@@ -18,9 +18,11 @@ test('knowledge settings show live indexing progress and open the workspace',asy
  await expect(progress).toHaveAttribute('max','10')
  await expect(page.getByRole('status')).toHaveText('正在索引：开始指南')
  await expect(page.getByText('40%',{exact:true})).toBeVisible()
- current={...status,indexed:10,pending:0,syncing:false,progress:'同步完成'}
+ await expect(page.getByText('7 / 18 张',{exact:true})).toBeVisible()
+ current={...status,indexed:10,pending:0,syncing:false,progress:'同步完成',images:{total:18,indexed:18,running:false}}
  await expect(progress).toHaveAttribute('value','10',{timeout:10000})
  await expect(page.getByText('索引已完成',{exact:true})).toBeVisible()
+ await expect(page.getByText('18 / 18 张',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'打开知识问答',exact:true}).click()
  await expect(page).toHaveURL(/\/knowledge$/)
 })

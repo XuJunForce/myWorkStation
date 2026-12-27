@@ -1,7 +1,8 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, type CSSProperties } from 'react'
 import { generateHTML, type Extensions, type JSONContent } from '@tiptap/core'
 import { Pin } from 'lucide-react'
 import { safeHTML } from './formats'
+import { paperSwatches } from './calloutStyle'
 export type HomeItem={topPinned?:boolean;icon?:string;id:string;kind:'note'|'folder';parent:string;title:string;content?:JSONContent;text:string;updated:string;created?:string;order?:number;deleted:boolean;pinned:boolean}
 export const homeTitle=(x:Pick<HomeItem,'title'>)=>x.title.trim()||'未命名文档'
 
@@ -76,23 +77,32 @@ function clipText(block: JSONContent): JSONContent {
  return {...block, content}
 }
 
-function previewHTML(doc: JSONContent, extensions: Extensions) {
+// Inside the picker the scaled paper keeps its light colors in either theme.
+const paperStyle=Object.fromEntries(paperSwatches.split(';').map(swatch=>swatch.split(':'))) as CSSProperties
+// Templates can be smaller than the stored table. Fit a copy of the column
+// tracks to the available paper while preserving the editor's original widths.
+export function sizePreviewTable(table: HTMLTableElement, mode: 'library'|'card'|'detail') {
+ const columns = Array.from(table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col'))
+ // Unsized columns use Quiet.md’s document model default, independent of the editor minimum.
+ const widths = columns.map(col => parseFloat(col.style.width) || 100)
+ const total = widths.reduce((sum, width) => sum + width, 0)
+ table.style.removeProperty('min-width')
+ if (mode !== 'detail') table.style.removeProperty('width')
+ if (!total) return
+ columns.forEach((col, i) => {
+  col.style.removeProperty('min-width')
+  if (mode === 'library') {
+   col.style.removeProperty('width')
+   col.style.setProperty('--preview-column-width', `${widths[i]}px`)
+  } else col.style.width = `${100 * widths[i] / total}%`
+ })
+ if (mode === 'library') table.style.setProperty('--preview-table-width', `calc(${total}px * var(--preview-scale))`)
+}
+
+function previewHTML(doc: JSONContent, extensions: Extensions, paper: boolean) {
  const template = document.createElement('template')
  template.innerHTML = safeHTML(generateHTML(bounded(doc), extensions))
- for (const table of template.content.querySelectorAll('table')) {
-  let width = 0
-  for (const col of table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col')) {
-   // Unsized columns use Quiet.md’s document model default, independent of the editor minimum.
-   const columnWidth = parseFloat(col.style.width) || 100
-   col.style.removeProperty('width')
-   col.style.removeProperty('min-width')
-   col.style.setProperty('--preview-column-width', `${columnWidth}px`)
-   width += columnWidth
-  }
-  table.style.removeProperty('width')
-  table.style.removeProperty('min-width')
-  if (width) table.style.setProperty('--preview-table-width', `calc(${width}px * var(--preview-scale))`)
- }
+ for (const table of template.content.querySelectorAll('table')) sizePreviewTable(table, paper ? 'card' : 'library')
  for (const callout of template.content.querySelectorAll<HTMLElement>('.callout-block')) {
   const border = callout.dataset.calloutBorder
   if (border && border !== 'none') {
@@ -107,10 +117,10 @@ function previewHTML(doc: JSONContent, extensions: Extensions) {
  return template.innerHTML
 }
 
-export const DocumentPreview=memo(function DocumentPreview({item,extensions,pad=18}:{item:HomeItem;extensions:Extensions;pad?:number}){
- const html=useMemo(()=>{try{return item.content ? previewHTML(item.content, extensions) : ''}catch{return ''}},[item.content,extensions])
+export const DocumentPreview=memo(function DocumentPreview({item,extensions,pad=18,paper=false}:{item:Pick<HomeItem,'title'|'content'|'text'|'icon'|'topPinned'>;extensions:Extensions;pad?:number;paper?:boolean}){
+ const html=useMemo(()=>{try{return item.content ? previewHTML(item.content, extensions, paper) : ''}catch{return ''}},[item.content,extensions,paper])
  const blank=!item.title.trim()&&!item.text.trim()&&!item.content?.content?.some(n=>!['paragraph','text'].includes(n.type||'')||n.content?.length)
- return <div className="native-preview" style={{padding:pad}} aria-hidden="true" inert>{blank?<div className="native-blank"><img src="/illus/blank-doc.svg" alt="" width={64} height={64}/><span>空白文档</span></div>:<><div className="native-preview-title">{item.icon&&<span className="native-preview-icon">{item.icon}</span>}<span>{item.title}</span>{item.topPinned&&<Pin size={14} className="document-pin-marker"/>}</div><div className="native-preview-body" dangerouslySetInnerHTML={{__html:html}}/></>}</div>
+ return <div className="native-preview" style={{padding:pad,...(paper?paperStyle:undefined)}} aria-hidden="true" inert>{blank?<div className="native-blank"><img src="/illus/blank-doc.svg" alt="" width={64} height={64}/><span>空白文档</span></div>:<><div className="native-preview-title">{item.icon&&<span className="native-preview-icon">{item.icon}</span>}<span>{item.title}</span>{item.topPinned&&<Pin size={14} className="document-pin-marker"/>}</div><div className="native-preview-body" dangerouslySetInnerHTML={{__html:html}}/></>}</div>
 })
 export function PaperSketch({seed}:{seed:string}){
  const lines=useMemo(()=>{let n=Array.from(seed).reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,17);return Array.from({length:30},(_,i)=>{n^=n<<13;n^=n>>>17;n^=n<<5;return {width:(i===0?42:30)+((n>>>0)%1000)/1000*(i===0?30:70)+'%'}})},[seed])

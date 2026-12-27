@@ -1,4 +1,4 @@
-import { type Agent, type InboxItem, type TaskStatus } from './agentWorkspaceApi'
+import { type Agent, type AgentTrace, type InboxItem, type TaskStatus } from './agentWorkspaceApi'
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
   todo: '待办',
@@ -54,6 +54,7 @@ export const ACTION_LABEL: Record<string, string> = {
   assign: '指派',
   claim: '认领',
   run: '执行',
+  silent: '未发言',
   handoff: '交接',
   memory: '写入记忆',
   forget: '删除记忆',
@@ -80,3 +81,23 @@ export const ACTION_LABEL: Record<string, string> = {
 export const hhmm = (s?: string) => (s ? new Date(s).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '')
 
 export const dayTime = (s?: string) => (s ? new Date(s).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
+
+// A role is shown next to the model. Keep multi-paragraph instructions in the profile.
+export function shortSpecialty(description: string) {
+  const role = (description || '').split(/[。！？；\n]|[.!?]\s/, 1)[0].trim()
+  const chars = Array.from(role)
+  return chars.length > 22 ? chars.slice(0, 21).join('') + '…' : role
+}
+
+// Keep unknown provider and user-defined model identifiers intact.
+export function modelLabel(model?: string) {
+  return (model || '').replace(/^gpt-(\d[\d.]*)-(sol|astra)$/i, (_, version: string, family: string) =>
+    'GPT-' + version + '-' + family.charAt(0).toUpperCase() + family.slice(1).toLowerCase())
+}
+
+export function executionLabel(t: AgentTrace) {
+  if (t.execution==='mock') return '离线模拟'
+  const source = t.execution==='custom' ? '自定义命令' : t.execution==='cli' ?
+    (t.runtime==='codex'?'Codex CLI':(t.runtime || '')+' CLI') : ''
+  return [source, modelLabel(t.model), t.reasoning, t.imageCount && t.imageCount+' 张图片'].filter(Boolean).join(' · ')
+}

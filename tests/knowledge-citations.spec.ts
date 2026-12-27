@@ -5,7 +5,13 @@ const origin=`http://127.0.0.1:${process.env.MWS_TEST_PORT||'47822'}`
 const bridge=readFileSync('scripts/openwebui_citations.js','utf8').replace('__MWS_WORKSTATION_ORIGIN__',JSON.stringify(origin))
 const css=readFileSync('web/src/surfaces.css','utf8').split('/* BEGIN KNOWLEDGE CITATIONS */')[1].split('/* END KNOWLEDGE CITATIONS */')[0]
 const article=`${origin}/writing/articles/eval-article`
-const native=`<html class="dark"><head><meta charset="utf-8"><style>${css}</style></head><body style="padding:30px;background:#20201e;color:white"><p>评测需要检查任务是否完成。[6]<!--native-->(<!--native--><a href="${article}">${article}</a><!--native-->) [3](<a href="${article}">${article}</a>)</p><a id="external" href="https://example.com">其他链接</a><div class="user-message">请阅读 [链接](<a href="${article}">${article}</a>)</div><script>${bridge}</script></body></html>`
+const native=`<html class="dark"><head><meta charset="utf-8"><style>${css}</style></head><body style="padding:30px;background:#20201e;color:white">
+ <div class="chat-assistant"><p>评测需要检查任务是否完成。[6]<!--native-->(<!--native--><a href="${article}">${article}</a><!--native-->) [3](<a href="${article}">${article}</a>)</p></div>
+ <a id="external" href="https://example.com">其他链接</a>
+ <div class="user-message">请阅读 [链接](<a href="${article}">${article}</a>)</div>
+ <p id="bare" class="chat-assistant">参见<a href="${article}">${article}</a>。</p>
+ <a id="preview" href="${article}">${article}</a>
+ <script>${bridge}</script></body></html>`
 
 test('embedded knowledge chat dismisses clipboard and completion notifications while showing errors',async({page})=>{
  const nativeURL='http://127.0.0.1:47831/notification-native'
@@ -31,7 +37,7 @@ test('embedded knowledge chat dismisses clipboard and completion notifications w
  await expect(frame.locator('#saved')).toBeVisible()
 })
 
-test('knowledge citations render as cards right after text with harmonious alignment and accessible preview',async({page})=>{
+test('knowledge citations sit at paragraph ends with an accessible source name',async({page})=>{
  await page.route('**/citation-fixture',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:`<iframe src="http://127.0.0.1:47831/citation-native" style="width:800px;height:600px"></iframe><script>addEventListener('message',event=>{if(event.data.type==='mws-openwebui-source-request')event.source.postMessage({type:'mws-openwebui-source',articleId:event.data.articleId,title:'Agent 评测漫谈',found:true},event.origin)})</script>`}))
  await page.route('http://127.0.0.1:47831/citation-native',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:native}))
  await page.goto('/citation-fixture')
@@ -39,6 +45,10 @@ test('knowledge citations render as cards right after text with harmonious align
  const sentLink=frame.locator('.user-message').getByRole('link',{name:'Agent 评测漫谈',exact:true})
  await expect(sentLink).toHaveClass('mws-message-article')
  await expect(sentLink).toHaveAttribute('href',article)
+ await expect(frame.locator('#bare .mws-kb-article')).toHaveText('Agent 评测漫谈')
+ await expect(frame.locator('#bare .mws-kb-reference')).toHaveCount(0)
+ await expect(frame.locator('#preview')).toHaveText(article)
+ await expect(frame.locator('#preview')).not.toHaveAttribute('data-mws-article')
  await expect(sentLink).toHaveAttribute('target','_blank')
  await expect(frame.locator('.user-message')).not.toContainText('[链接]')
  expect(await sentLink.evaluate(el=>({
@@ -46,18 +56,17 @@ test('knowledge citations render as cards right after text with harmonious align
   icon:getComputedStyle(el,'::before').maskImage!=='none',
  }))).toEqual({title:'"Agent 评测漫谈"',icon:true})
  const badges=frame.locator('.mws-kb-reference')
- await expect(badges).toHaveCount(2)
- await expect(badges.nth(1)).toBeHidden()
- await expect(frame.locator('p')).not.toContainText('[6]')
- await expect(frame.locator('p')).not.toContainText('(')
+ await expect(badges).toHaveCount(1)
+ await expect(frame.locator('p').first()).not.toContainText('[6]')
+ await expect(frame.locator('p').first()).not.toContainText('(')
  const first=badges.first()
  await expect(first).toHaveAttribute('href',article)
  await expect(first).toHaveAttribute('target','_blank')
- expect(await first.evaluate(el=>getComputedStyle(el,'::after').content)).toBe('"知识库"')
+ await expect(first).toHaveText('知识库')
 
  // Harmonious vertical alignment with the preceding text
  const alignment=await first.evaluate(el=>{
-  let node=el.previousSibling
+  let node=el.parentElement!.previousSibling
   while(node&&!(node.nodeType===3&&node.textContent?.trim()))node=node.previousSibling
   const text=node as Text,range=document.createRange(),end=text.data.trimEnd().length
   range.setStart(text,end-1);range.setEnd(text,end)
@@ -66,9 +75,10 @@ test('knowledge citations render as cards right after text with harmonious align
  })
  expect(alignment.offset).toBeLessThan(1.5)
 
- // Tooltip on hover
+ // Only the short label is visible, including on hover and keyboard focus.
  await first.hover()
- await expect(frame.getByRole('tooltip')).toContainText('Agent 评测漫谈')
+ await expect(frame.getByRole('tooltip')).toHaveCount(0)
+ await expect(first).not.toHaveAttribute('title')
  await expect(first).toHaveAccessibleName('知识库：Agent 评测漫谈')
 
  // Pure dark grey without green/olive tint
@@ -83,7 +93,7 @@ test('knowledge citations render as cards right after text with harmonious align
  await expect(frame.getByRole('tooltip')).toBeHidden()
  await frame.locator('#external').focus()
  await page.keyboard.press('Shift+Tab')
- await expect(frame.getByRole('tooltip')).toBeVisible()
+ await expect(first).toBeFocused()
  await expect(frame.locator('#external')).not.toHaveClass(/mws-kb-reference/)
 
  // Light mode appearance
@@ -94,8 +104,43 @@ test('knowledge citations render as cards right after text with harmonious align
  await expect.poll(async()=>first.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(228, 224, 216)')
 
  // Dynamic streaming / new source updates badge list
- await frame.locator('body').evaluate(body=>{const a=document.createElement('a');a.href='/writing/articles/streamed';a.textContent='[2]';body.append(a)})
- await expect(badges).toHaveCount(3)
+ await frame.locator('#bare').evaluate(p=>{const a=document.createElement('a');a.href='/writing/articles/streamed';a.textContent='[2]';p.append(a)})
+ await expect(badges).toHaveCount(2)
+})
+
+test('named article links stay blue while citations follow the text during streaming',async({page})=>{
+ await page.route('**/article-title-links',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
+  <html class="dark"><head><style>${css}</style></head><body>
+   <div id="response-content-container">
+    <p id="intro">最匹配的是<a href="${article}">《转正述职答辩文档》</a>。也可阅读<a href="/writing/articles/guide">使用说明</a>。</p>
+    <p id="detail">第一项<a href="${article}">[1]</a>见第五节。</p>
+    <p id="source"><a href="${article}">1</a></p>
+    <p id="other"><a href="https://example.org/writing/articles/test">普通站外链接</a></p>
+    <p id="escaped">原文为[季度汇报]<!--native-->(<a href="${article}">${article}</a>)。</p>
+   </div><script>${bridge}</script>
+  </body></html>`}))
+ await page.goto('/article-title-links')
+ const titles=page.locator('#intro .mws-kb-article')
+ await expect(titles).toHaveCount(2)
+ await expect(titles.first()).toHaveText('《转正述职答辩文档》')
+ await expect(titles.first()).toHaveCSS('color','rgb(130, 179, 255)')
+ await expect(titles.first()).toHaveAttribute('href',article)
+ await expect(titles.first()).toHaveAttribute('target','_blank')
+ await expect(page.locator('#intro .mws-kb-reference')).toHaveCount(0)
+ await expect(page.locator('#source')).toBeHidden()
+ await expect(page.locator('#other .mws-kb-article')).toHaveCount(0)
+ await expect(page.locator('#escaped')).toHaveText('原文为季度汇报。')
+ await expect(page.locator('#escaped .mws-kb-article')).toHaveText('季度汇报')
+ const detail=page.locator('#detail')
+ await expect(detail).toHaveText('第一项见第五节。知识库',{useInnerText:true})
+ await detail.evaluate(el=>el.append('继续输出。'))
+ await expect(detail).toHaveText('第一项见第五节。继续输出。知识库',{useInnerText:true})
+ await expect(page.locator('.mws-kb-reference')).toHaveCount(1)
+ await page.locator('html').evaluate(el=>el.classList.remove('dark'))
+ await expect(titles.first()).toHaveCSS('color','rgb(28, 99, 187)')
+ await page.locator('#source').evaluate(el=>el.remove())
+ await detail.locator('[data-mws-source]').evaluate(el=>el.remove())
+ await expect(page.locator('.mws-kb-reference')).toHaveCount(0)
 })
 
 test('recalled originals form a compact, keyboard-accessible gallery below each answer',async({page})=>{

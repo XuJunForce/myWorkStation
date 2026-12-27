@@ -3,7 +3,7 @@ import {expect, test} from '@playwright/test'
 test('Feishu document paste keeps numbered headings and editable blocks', async ({page}) => {
   await page.emulateMedia({colorScheme: 'light'})
   await page.route('**/api/upload/feishu-image', route => route.fulfill({status: 502, json: {error: '图片不可访问'}}))
-  await page.goto('/')
+  await page.goto('/writing')
   await page.getByRole('button', {name: '新建文档', exact: true}).last().click()
   const body = page.getByRole('textbox', {name: '文档正文', exact: true})
   await body.click()
@@ -74,7 +74,7 @@ test('Feishu fragment restores a dark table callout and places the downloaded im
     await route.fulfill({status: 201, json: {url: asset}})
   })
   await page.route(`**${asset}`, route => route.fulfill({contentType: 'image/png', body: png}))
-  await page.goto('/')
+  await page.goto('/writing')
   await page.getByRole('button', {name: '新建文档', exact: true}).last().click()
   await page.getByRole('textbox', {name: '文档标题', exact: true}).fill('飞书图片导入测试')
   const body = page.getByRole('textbox', {name: '文档正文', exact: true})
@@ -115,4 +115,120 @@ test('Feishu fragment restores a dark table callout and places the downloaded im
   await page.locator('.tree-row').filter({hasText: '飞书图片导入测试'}).click()
   await expect(callout).toHaveAttribute('data-emoji', '🍀')
   await expect(image).toHaveAttribute('src', asset)
+})
+
+test('Feishu restores column widths, split lists and inline colors from sibling clipboard metadata', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('mws-preferences', JSON.stringify({appearance: 'dark', theme: 'feishu'})))
+  await page.goto('/writing')
+  await page.getByRole('button', {name: '新建文档', exact: true}).last().click()
+  const body = page.getByRole('textbox', {name: '文档正文', exact: true})
+  await body.click()
+  await body.evaluate(editor => {
+    const clipboardData = new DataTransfer()
+    const metadata = document.createElement('span')
+    metadata.dataset.larkRecordFormat = 'docx/record'
+    metadata.dataset.larkRecordData = JSON.stringify({recordMap: {
+      grid: {snapshot: {type: 'grid', children: ['left','right']}},
+      left: {snapshot: {type: 'grid_column', width_ratio: 0.44, children: ['title','item1']}},
+      right: {snapshot: {type: 'grid_column', width_ratio: 0.56, children: ['item2','item3']}},
+    }})
+    clipboardData.setData('text/plain', '2.1 两栏')
+    clipboardData.setData('text/html', `<div data-lark-html-role="root">
+      <ol class="ace-line" start="1"><li data-list="number"><h2>两栏</h2></li></ol>
+      <div class="ace-line old-record-id-title"><span style="color:rgb(36,91,219)"><strong>左栏</strong></span></div>
+      <ul class="list-bullet1">
+        <li class="old-record-id-item1" data-list="bullet"><div>第一项</div></li>
+        <li class="old-record-id-item2" data-list="bullet"><div>右栏</div>
+          <ul><li data-list="bullet"><div><span style="color:#d83931;background-color:rgba(255,246,122,0.8)">子项</span></div></li></ul>
+        </li>
+      </ul>
+      <ol start="4"><li class="old-record-id-item3" data-list="number"><div>末项</div></li></ol>
+      <div class="old-record-id-grid" data-type="grid"></div>
+      <h2>3. 手打标题</h2><div class="ace-line">• 手打圆点</div>
+    </div>${metadata.outerHTML}`)
+    editor.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}))
+  })
+  const grid = body.locator('.columns-shell')
+  const cols = grid.locator('.column-block')
+  await expect(grid).toHaveAttribute('data-layout', 'horizontal')
+  await expect(cols).toHaveCount(2)
+  await expect(cols.first()).toHaveAttribute('data-column-ratio', '0.44')
+  await expect(cols.last()).toHaveAttribute('data-column-ratio', '0.56')
+  await expect(cols.first().locator('[data-text-color=blue] strong, strong [data-text-color=blue]')).toHaveText('左栏')
+  await expect(cols.first().locator('li')).toHaveText('第一项')
+  await expect(cols.last().locator('li li [data-text-color=red][data-text-highlight=light-yellow]')).toHaveText('子项')
+  await expect(cols.last().locator('ol')).toHaveAttribute('start', '4')
+  await expect(body.locator('h2 [data-text-color=blue]')).toHaveText('2.1')
+  await expect(body.locator('h2').last()).toHaveText('3. 手打标题')
+  await expect(body.locator('h2').last().locator('span')).toHaveCount(0)
+  await expect(body.locator(':scope > p').first()).toHaveText('• 手打圆点')
+  const markers = await cols.evaluateAll(nodes => nodes.flatMap(col => Array.from(col.querySelectorAll('li'), li =>
+    [getComputedStyle(li, '::marker').color, getComputedStyle(li).color])))
+  expect(markers).toHaveLength(4)
+  for (const [marker, text] of markers) {
+    expect(marker).toBe('rgb(54, 115, 234)')
+    expect(text).not.toBe(marker)
+  }
+  await body.press('ControlOrMeta+Z')
+  await expect(grid).toHaveCount(0)
+  await body.press('ControlOrMeta+Shift+Z')
+  await expect(cols).toHaveCount(2)
+  await expect(page.locator('.editor-footer .save-status')).toHaveText('已保存到本机')
+  await page.reload()
+  await expect(cols.last().locator('li li')).toHaveText('子项')
+})
+
+test('an incomplete Feishu grid retains all available blocks in source order', async ({page}) => {
+  await page.goto('/writing')
+  await page.getByRole('button', {name: '新建文档', exact: true}).last().click()
+  const body = page.getByRole('textbox', {name: '文档正文', exact: true})
+  await body.click()
+  await body.evaluate(editor => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', `<div data-lark-html-role="root">
+      <div class="ace-line old-record-id-a">保留段落</div>
+      <div class="old-record-id-g" data-type="grid"></div>
+      <div class="ace-line">后续段落</div>
+    </div><span data-lark-record-data='{"recordMap":{
+      "g":{"snapshot":{"type":"grid","children":["l","r"]}},
+      "l":{"snapshot":{"type":"grid_column","children":["a"]}},
+      "r":{"snapshot":{"type":"grid_column","children":["missing"]}}
+    }}'></span>`)
+    editor.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}))
+  })
+  await expect(body.locator('.column-block')).toHaveCount(0)
+  await expect(body.locator('p')).toHaveText(['保留段落', '后续段落'])
+})
+
+test('a standalone Feishu grid splits a shared gallery and retains both captions', async ({page}) => {
+  await page.route('**/api/upload/feishu-image', route => {
+    const name = route.request().postDataJSON().token === 'LeftMediaToken' ? 'a' : 'b'
+    return route.fulfill({status: 201, json: {url: '/api/assets/' + name.repeat(32) + '.png'}})
+  })
+  await page.goto('/writing')
+  await page.getByRole('button', {name: '新建文档', exact: true}).last().click()
+  const body = page.getByRole('textbox', {name: '文档正文', exact: true})
+  await body.click()
+  await body.evaluate(editor => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', `<div data-lark-html-role="root">
+      <div class="gallery">
+        <img class="old-record-id-one" data-lark-image-uri="drivetoken://LeftMediaToken">
+        <img class="old-record-id-two" data-lark-image-uri="drivetoken://RightMediaToken">
+      </div>
+      <div class="ace-line old-record-id-first">左图</div>
+      <div class="ace-line old-record-id-second">右图</div>
+      <div data-type="grid" class="old-record-id-pair"></div>
+    </div><span data-lark-record-data='{"recordMap":{
+      "pair":{"snapshot":{"type":"grid","children":["l","r"]}},
+      "l":{"snapshot":{"type":"grid_column","children":["one","first"]}},
+      "r":{"snapshot":{"type":"grid_column","children":["two","second"]}}
+    }}'></span>`)
+    editor.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}))
+  })
+  const cols = body.locator('.column-block')
+  await expect(cols).toHaveCount(2)
+  await expect(cols.first().locator('img')).toHaveAttribute('src', /a{32}\.png$/)
+  await expect(cols.last().locator('img')).toHaveAttribute('src', /b{32}\.png$/)
+  await expect(cols.locator('p')).toHaveText(['左图', '右图'])
 })

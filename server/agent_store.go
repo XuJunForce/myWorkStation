@@ -10,11 +10,14 @@ import (
 
 type agentWorkspaceDisk struct {
 	AgentWorkspace
-	ArchiveFile string `json:"archiveFile,omitempty"`
+	Private     collaborationPrivate `json:"_private"`
+	ArchiveFile string               `json:"archiveFile,omitempty"`
 }
 
 type agentMutation struct {
 	cancellations []func()
+	removedFiles  []AgentAttachment
+	linkedFiles   []AgentAttachment // New links belong to the request until its manifest is committed.
 	committed     bool
 }
 
@@ -28,7 +31,7 @@ func (h *AgentHub) beginMutationLocked(w http.ResponseWriter) func() {
 		})
 		return nil
 	}
-	before, err := json.Marshal(h.ws)
+	before, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: h.ws, Private: h.private})
 	if err != nil {
 		log.Printf("读取 Agent 工作区状态失败: %v", err)
 		fail(w, 500, "无法读取 Agent 工作区状态，请重试")
@@ -42,13 +45,15 @@ func (h *AgentHub) beginMutationLocked(w http.ResponseWriter) func() {
 		if mutation.committed {
 			return
 		}
-		var restored AgentWorkspace
+		h.removeAttachments(mutation.linkedFiles)
+		var restored agentWorkspaceDisk
 		// before was encoded from this same type under the workspace lock.
 		if err := json.Unmarshal(before, &restored); err != nil {
 			panic(err)
 		}
-		h.ws = restored
+		h.ws, h.private = restored.AgentWorkspace, restored.Private
 		h.archive, h.archiveDirty = archive, archiveDirty
+		h.history = nil
 		h.stagedJobs = nil
 	}
 }
@@ -80,6 +85,7 @@ func (h *AgentHub) persistRequestLocked(w http.ResponseWriter) bool {
 		return false
 	}
 	h.mutation.committed = true
+	h.removeAttachments(h.mutation.removedFiles)
 	for _, cancel := range h.mutation.cancellations {
 		cancel()
 	}
@@ -103,6 +109,9 @@ func (h *AgentHub) persistLocked() error {
 }
 
 func (h *AgentHub) saveWorkspaceLocked() error {
+	h.syncBotRunsLocked()
+	h.trimAppState(false)
+	h.trimMemberAccess()
 	ws := h.ws
 	archive := h.archive
 	archiveDirty := h.archiveDirty
@@ -123,10 +132,10 @@ func (h *AgentHub) saveWorkspaceLocked() error {
 		if archiveDirty {
 			archiveFile = ""
 			if len(archive) > 0 {
-				archiveFile = "agents-history-" + id() + ".json"
+				archiveFile = h.newArchiveName()
 			}
 		}
-		data, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: ws, ArchiveFile: archiveFile})
+		data, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: ws, Private: h.private, ArchiveFile: archiveFile})
 		if err != nil {
 			return err
 		}
@@ -151,7 +160,7 @@ func (h *AgentHub) saveWorkspaceLocked() error {
 				}
 			}
 		}
-		if _, err = tx.Exec(saveDocumentSQL, "agents.json", data); err != nil {
+		if _, err = tx.Exec(saveDocumentSQL, h.manifest(), data); err != nil {
 			return err
 		}
 		if err = tx.Commit(); err != nil {
@@ -167,9 +176,9 @@ func (h *AgentHub) saveWorkspaceLocked() error {
 			return err
 		}
 	}
-	data, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: ws, ArchiveFile: archiveFile})
+	data, err := json.Marshal(agentWorkspaceDisk{AgentWorkspace: ws, Private: h.private, ArchiveFile: archiveFile})
 	if err == nil {
-		err = atomicWrite(h.root, "agents.json", data)
+		err = atomicWrite(h.root, h.manifest(), data)
 	}
 	if err != nil {
 		if archiveDirty {

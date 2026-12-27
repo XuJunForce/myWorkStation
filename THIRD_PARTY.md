@@ -2,6 +2,8 @@
 
 Quiet.md（s1dashu，MIT）：设计、DocxXML 格式及保存流程参考；`web/src/SlashMenu.tsx` 的项目顺序、分组和搜索词改写自 `src/editor/menus.rs`；`tests/fixtures/quiet-all-blocks.xml` 为其测试 fixture。原许可：`docs/QUIET-MD-LICENSE`。
 
+Bots 使用 [Orca](https://github.com/stablyai/orca/tree/2d453896686ed0827213756f6a9d89f286877d68) 的 Web 渲染器、`orcad` 后端和随附的界面资源。工作站适配层负责构建、启动、设备配对、导航和旧版数据导入。源版本 `2d453896`，版权归 Lovecast Inc. 所有，见 [MIT 许可](web/public/licenses/Orca-LICENSE.txt)。界面使用原版 Geist 字体，见 [SIL OFL 1.1](web/public/licenses/Geist-OFL.txt)。旧版离线测试的计划解析使用 `github.com/robfig/cron/v3` v3.0.1 和 `github.com/teambition/rrule-go` v1.8.2。相关 MIT 许可见 [Bots 第三方许可](docs/BOTS-LICENSES.md)。
+
 主要依赖：React（MIT）、Tiptap（MIT）、ProseMirror（MIT）、Lucide（ISC）、DOMPurify（Apache-2.0 或 MPL-2.0）、Marked（MIT）、Turndown 与 turndown-plugin-gfm（MIT）、Vite（MIT）、TypeScript（Apache-2.0）、Playwright（Apache-2.0）、Go（BSD-3-Clause）。详细版本见 package-lock.json，许可证原文随依赖分发在 node_modules 中。项目内 Go 工具链 LICENSE 见 `.tools/go/LICENSE`。
 
 没有复制原应用品牌图标、字体资源或 Nucleo 商业图标。
@@ -76,3 +78,9 @@ Space Grotesk / Space Mono 字体来自该页面的已加载字体资源，使�
 工作站使用 MySQL 8.4 独立进程和 Go 驱动 [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql)（MPL-2.0）。驱动依赖 [filippo.io/edwards25519](https://github.com/FiloSottile/edwards25519)（BSD-3-Clause）。具体版本由 `go.mod` 和 `go.sum` 锁定。
 
 [scripts/services.sh](scripts/services.sh) 从上游下载指定提交的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)、Open WebUI 和 Open Terminal，分别在本机构建。上游代码与二进制包均不纳入本仓库，各项目适用其各自许可。
+
+画板中的图形文字使用 [Noto Sans SC 2.004](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的本地可变字重子集。字体版权归 Adobe 所有，采用 SIL Open Font License 1.1。许可全文见 [OFL.txt](web/src/whiteboard/fonts/OFL.txt)，字体文件也保留了许可。使用 [build-board-fonts.py](scripts/build-board-fonts.py) 可重新生成两个 WOFF2 文件。
+
+## 写作模板库
+
+[模板封面](web/src/templateCovers)的八张横幅取自用户提供的飞书模板库截图，用于本机写作界面对照。素材权利归原权利人。对外分发前需确认授权或替换封面。卡片使用量取自同一张截图，属于静态参考值。模板正文和画板由本地编辑器生成，可独立编辑。

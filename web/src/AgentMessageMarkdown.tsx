@@ -50,14 +50,16 @@ markdown.use({
     link({ href, title, tokens }: any) {
       const text = (this as any).parser.parseInline(tokens)
       const titleAttr = title ? ` title="${title}"` : ''
-      return `<a data-slot="markdown-link" href="${href || '#'}" target="_blank" rel="noopener noreferrer"${titleAttr}>${text}</a>`
+      const target = href?.startsWith('#') ? '' : ' target="_blank" rel="noopener noreferrer"'
+      return `<a data-slot="markdown-link" href="${href || '#'}"${target}${titleAttr}>${text}</a>`
     },
   },
 })
 
 const mentionPattern = /([@#][\p{L}\p{N}_-]+)/gu
 
-function renderMarkdown(content: string) {
+function renderMarkdown(content: string, readers = '', interactive = false) {
+  const read = new Set(readers.toLowerCase().split(' ').filter(Boolean))
   const fragment = DOMPurify.sanitize(markdown.parse(content, { async: false }), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
@@ -82,6 +84,20 @@ function renderMarkdown(content: string) {
       const pill = document.createElement('span')
       pill.className = part.startsWith('@') ? 'raft-mention-pill' : 'raft-channel-pill'
       pill.textContent = part
+      if (part.startsWith('@')) {
+        const handle = part.slice(1)
+        if (interactive) {
+          pill.dataset.mention = handle
+          pill.setAttribute('role','button')
+          pill.tabIndex = 0
+        }
+        if (read.has(handle.toLowerCase())) {
+          const receipt = document.createElement('small')
+          receipt.className = 'rc-mention-receipt'
+          receipt.setAttribute('aria-label', handle+' 已读')
+          pill.append(receipt)
+        }
+      }
       return pill
     }))
   }
@@ -91,12 +107,21 @@ function renderMarkdown(content: string) {
   return template.innerHTML
 }
 
-export function AgentMessageMarkdown({ content, inline = false }: { content: string; inline?: boolean }) {
-  const html = useMemo(() => renderMarkdown(content), [content])
+export function AgentMessageMarkdown({ content, inline = false, readers, onMention }: {
+  content: string; inline?: boolean; readers?: string; onMention?: (handle: string) => void
+}) {
+  const interactive = !!onMention
+  const html = useMemo(() => renderMarkdown(content, readers, interactive), [content,readers,interactive])
+  const activate = (target: EventTarget) => {
+    const handle = target instanceof Element && target.closest<HTMLElement>('[data-mention]')?.dataset.mention
+    if (handle) onMention?.(handle)
+  }
   return (
     <div
       data-slot={inline ? undefined : 'message-item-body'}
       className={`aw-msg-text${inline ? ' raft-inline-text' : ''}`}
+      onClick={e => activate(e.target)}
+      onKeyDown={e => { if ((e.key==='Enter' || e.key===' ') && e.target instanceof HTMLElement && e.target.dataset.mention) { e.preventDefault(); activate(e.target) } }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   )

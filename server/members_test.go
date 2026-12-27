@@ -140,7 +140,7 @@ func TestMemberAvatarAndRuntimeExecution(t *testing.T) {
 		t.Fatal("agent avatar not saved")
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\nprintf '%s\\n' \"$MEMBER_TEST_VALUE\" \"$@\"\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$MEMBER_TEST_VALUE\" \"$@\"\nprintf 'stdin='; cat\n"
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestMemberAvatarAndRuntimeExecution(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, want := range []string{"injected", "--model\ntest-model", "model_reasoning_effort=\"high\"", "service_tier=\"fast\"", "test prompt"} {
+	for _, want := range []string{"injected", "--model\ntest-model", "model_reasoning_effort=\"high\"", "service_tier=\"fast\"", "stdin=test prompt"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("runtime omitted %q", want)
 		}

@@ -1,0 +1,114 @@
+/* Shared UI for conversation details, settings, and integrations. */
+.raft-shell {
+  --collab-soft:var(--rc-soft,color-mix(in srgb,var(--raft-ink) 6%,var(--raft-paper)));
+  --collab-line:var(--rc-line,color-mix(in srgb,var(--raft-ink) 15%,transparent));
+}
+.raft-shell .rc-delivery {
+  width:min(382px,90vw); max-height:80vh; padding:16px 18px; border:none;
+  background:var(--raft-paper);color:var(--raft-ink);border-radius:12px;
+  box-shadow:var(--rc-popover,0 8px 34px #0004);font-size:14px;line-height:1.55;
+}
+.rc-delivery::backdrop {background:#0005}
+.rc-delivery header,.rc-delivery>div {display:flex;gap:12px;align-items:center;justify-content:space-between;padding-block:9px}
+.rc-delivery>div span {margin-right:auto;overflow-wrap:anywhere}
+.rc-delivery b {flex:none;font-size:13px}
+.rc-delivery b[data-stage=working] {color:var(--raft-ink);background:var(--collab-soft);padding-inline:5px;border-radius:5px}
+.rc-delivery p,.rc-delivery small,.rc-once-note {font-size:12px;color:var(--raft-muted);line-height:1.6}
+.rc-delivery span small {margin-left:6px}
+.rc-delivery header button,.raft-shell .rc-activity header button.rc-activity-read {color:var(--raft-muted);background:none;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:6px;padding:5px}
+.raft-shell .rc-activity header button.rc-activity-read {margin-inline-start:auto;font-size:12px;white-space:nowrap}
+.raft-shell .rc-activity header button.rc-activity-read:disabled {opacity:.56;cursor:default}
+.rc-delivery header button:hover,.raft-shell .rc-activity header button.rc-activity-read:enabled:hover {background:var(--collab-soft);color:var(--raft-ink)}
+.rc-once-note {display:block;padding:5px 12px;overflow-wrap:anywhere}
+.raft-shell .rc-invite footer {flex-wrap:wrap}
+.rc-reminders {font-size:14px;line-height:1.55;overflow-wrap:anywhere;padding:16px}
+.rc-reminders>p {color:var(--raft-muted);font-size:13px}
+.rc-reminders article {padding-block:16px;box-shadow:inset 0 -1px var(--collab-line)}
+.rc-reminders a {color:var(--raft-ink);font-size:13px;text-underline-offset:3px}
+.raft-shell .rc-settings-form {display:flex;flex-direction:column;gap:15px;min-width:0;color:var(--raft-ink);font-size:14px;line-height:1.5}
+.raft-shell .rc-settings-form label {display:flex;flex-direction:column;gap:6px}
+.raft-shell .rc-settings-form label:has(>input[type=checkbox]) {flex-direction:row;align-items:center;gap:8px}
+.raft-shell .rc-settings-form :is(input:not([type=checkbox]):not([type=radio]),textarea,select) {
+  width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:none;padding:9px 11px;
+  color:var(--raft-ink);font:inherit;border-radius:7px;background:var(--collab-soft)
+}
+.raft-shell .rc-settings-form blockquote {margin:0;max-height:116px;overflow:auto;overflow-wrap:anywhere;font-size:13px;padding:9px 12px;background:var(--collab-soft);border-radius:7px}
+.raft-shell .rc-settings-form :is(small,blockquote) {color:var(--raft-muted)}
+.raft-shell .rc-settings-form footer {display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.raft-shell .rc-settings-form footer button {border:0;background:var(--collab-soft);border-radius:7px;padding:8px 12px;font:inherit;color:var(--raft-ink);cursor:pointer}
+.raft-shell .rc-settings-form footer button.aw-primary {color:#191414;background:var(--raft-yellow);font-weight:650}
+.raft-shell .rc-settings-form footer button:disabled {opacity:.55;cursor:default}
+
+.raft-shell.raft-compact {--rc-error:#fb8435}
+.raft-shell :is(.aw-dot.raft-status-dot,.rc-presence-square,.rc-task-state).offline {--presence-color:#44c8df}
+.raft-shell :is(.aw-dot.raft-status-dot,.rc-presence-square,.rc-task-state):is(.disconnected,.stopped) {--presence-color:var(--rc-offline,#bcb7ae)}
+.raft-shell :is(.aw-dot.raft-status-dot,.rc-presence-square):is(.offline,.disconnected) {background:var(--presence-color)}
+.raft-shell .rc-task-state.error {--presence-color:var(--rc-error,#f97316)}
+.raft-shell .rc-task-state:is(.offline,.disconnected,.stopped,.error) {
+  --state-mark:var(--presence-color);
+  --state-bg:color-mix(in srgb,var(--presence-color) 18%,transparent);
+}
+.raft-shell .rc-nav-item .rc-dm-runtime:not(.rc-dm-progress) {max-width:51%}
+/* Task dialogs share the workspace palette when opened from a drawer. */
+.raft-shell .members-modal:has(> .rc-model-runs, > .rc-settings-form) {
+  --member-ink:var(--raft-ink); --member-field:var(--collab-soft);
+  --member-muted:color-mix(in srgb,var(--raft-muted) 78%,var(--raft-ink)); --member-line:var(--collab-line);
+  border:0; background:var(--raft-paper); color:var(--member-ink); box-shadow:var(--rc-popover);
+  max-height:calc(100dvh - 40px); overscroll-behavior:contain;
+}
+.raft-shell .members-modal:has(> .rc-model-runs, > .rc-settings-form)>header {
+  position:sticky; top:0; z-index:1; background:inherit; gap:12px;
+}
+.raft-shell .members-modal:has(> .rc-model-runs, > .rc-settings-form)>header :is(h2,button) {
+  color:inherit; font-size:16px; overflow-wrap:anywhere;
+}
+.raft-shell .members-modal>.rc-settings-form {padding:18px 22px}
+.raft-shell .members-modal>.rc-settings-form label {margin:0}
+.raft-shell .members-modal>.rc-settings-form :is(small,blockquote) {color:var(--member-muted)}
+.raft-shell .members-modal>.rc-settings-form footer {border:0;padding:0}
+.raft-shell .members-modal>.rc-settings-form label :is(input,select) {
+  margin-top:0; border:0!important; min-width:0; color:var(--member-ink);
+}
+.raft-shell .members-modal .rc-model-runs {
+  padding:0 22px 6px; background:transparent; color:var(--member-ink); font-size:14px; overflow-wrap:anywhere;
+}
+.raft-shell .rc-model-runs>div {display:flex;gap:6px 8px;align-items:baseline;flex-wrap:wrap;padding:15px 0;margin:0}
+.raft-shell .rc-model-runs>div+div {box-shadow:inset 0 1px var(--collab-line)}
+.raft-shell .rc-model-runs :is(time,span,p) {color:var(--member-muted);font-size:13px;margin:0}
+.raft-shell .rc-model-runs time {margin-left:auto;font-size:12px;white-space:nowrap}
+.raft-shell .rc-model-runs p {width:100%;overflow-wrap:anywhere}
+.raft-shell .rc-agent-drawer .members-agent-profile .rc-profile-activity.recent {background:var(--raft-paper);box-shadow:inset 0 0 0 1px var(--collab-line)}
+.raft-shell .rc-profile-activity .rc-presence-detail {white-space:normal;overflow-wrap:anywhere}
+
+.raft-shell .rc-push-banner {
+  margin:0 16px 12px; display:flex;gap:9px;align-items:flex-start;flex-wrap:wrap;
+  padding:12px;color:var(--raft-ink);background:color-mix(in srgb,#57ccfa 22%,var(--raft-paper));
+  border-radius:10px;box-shadow:inset 0 0 0 1px var(--collab-line);font-size:14px;line-height:1.45;
+}
+.raft-shell .rc-push-banner svg {margin-top:2px}
+.rc-push-banner .banner-content {min-width:100px;flex:1}
+.rc-push-banner p {margin:2px 0 0}
+.rc-push-banner .banner-action {display:flex;align-items:center;align-self:end;margin-left:auto;gap:10px}
+.raft-shell .rc-push-banner button {font:inherit;padding:6px 10px;cursor:pointer;font-weight:600;border-radius:7px;color:inherit;background:none;border:none}
+.raft-shell .rc-push-banner button.btn-primary {background:var(--raft-paper);box-shadow:inset 0 0 0 1.3px var(--raft-ink)}
+.raft-shell :is(.rc-notices,.rc-notify-settings) {padding:14px 20px 20px;line-height:1.6;font-size:14px;color:var(--raft-ink)}
+.raft-shell .rc-hstack {display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
+.raft-shell .rc-hstack .rc-auto {margin-left:auto}
+.raft-shell .rc-hstack button,.raft-shell .rc-notice-task {
+  display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;
+  color:inherit;border:none;background:var(--collab-soft);padding:7px 10px;border-radius:7px;cursor:pointer
+}
+.raft-shell .rc-hstack button:disabled {opacity:.52;cursor:default}
+.raft-shell .rc-hstack button:is(:hover,[aria-pressed=true]):enabled {background:var(--raft-yellow);color:#191414}
+.raft-shell .rc-notifications small,.rc-notice-entries p,.rc-notify-settings p {font-size:13px;color:var(--raft-muted)}
+.rc-notice-entries {margin-block:12px;min-height:128px;max-height:min(410px,46vh);overflow-y:auto;scrollbar-width:none}
+.rc-notice-entries p {text-align:center;padding:40px 0}
+.raft-shell .rc-notice-entries a {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:11px 8px 11px 17px;position:relative;border-radius:7px;text-decoration:none;color:inherit}
+.rc-notice-entries :is(span,b) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc-notice-entries span {grid-column:1/-1;font-size:13px;color:var(--raft-muted)}
+.rc-notice-entries time {color:var(--raft-muted);font:12px var(--rc-mono,monospace)}
+.raft-shell .rc-notice-entries a:hover {background:var(--collab-soft)}
+.rc-notice-entries a[data-unread=true]::before {content:'';position:absolute;width:8px;height:8px;background:#fa91b5;border-radius:2px;left:2px;top:19px}
+.raft-shell .rc-notice-task {width:100%;justify-content:space-between;margin-top:10px}
+.raft-shell .rc-settings-form.rc-notify-settings {gap:12px}
+@media(max-height:550px){.raft-shell .rc-push-banner .banner-content p{display:none}.raft-shell .rc-push-banner{padding:6px;margin-bottom:4px;font-size:12px}}

@@ -3,6 +3,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { ChevronDown, ChevronRight, FileText, Folder as FolderIcon, X } from "lucide-react";
 import { displayItemTitle } from "./TrashView";
+import {feishuReference, type DocumentReference} from "./DocumentRichText";
 import "./docLinks.css";
 
 export interface DocLinkItemMeta {
@@ -21,7 +22,10 @@ export interface DocLinkSegment {
   docId?: string;
 }
 
+type OutgoingRef = { id: string; item?: DocLinkItemMeta; external?: DocumentReference };
+
 export interface ExtractedDocLink {
+  external?: DocumentReference;
   target: string;
   blockIndex: number;
   segments: DocLinkSegment[];
@@ -59,6 +63,23 @@ export function updateDocLinksRegistry(
   }
   for (const fn of listeners) {
     fn();
+  }
+}
+
+/** Resolve the saved labels when a read-only snapshot is opened. */
+export function resolveSnapshotLinks(root: DocumentFragment) {
+  for (const cite of root.querySelectorAll<HTMLElement>('cite[data-doc-id]')) {
+    const item = liveItemsMap.get(cite.dataset.docId || "");
+    if (!item || item.deleted) {
+      cite.textContent = "此文档已被删除";
+      cite.classList.add("is-dead");
+      continue;
+    }
+    const link = document.createElement("a");
+    link.href = "/writing/" + (item.kind === "folder" ? "folders/" : "articles/") + encodeURIComponent(item.id);
+    link.textContent = (item.icon ? item.icon + " " : "") + displayItemTitle(item);
+    link.className = "writing-preview-link";
+    cite.replaceWith(link);
   }
 }
 
@@ -164,7 +185,7 @@ export const DocLinkNode = Node.create({
  * Extracts `@文档` mentions from a Tiptap JSON document in block order,
  * mirroring `Document::doc_links()` in `quiet-md/crates/core/src/model.rs`.
  */
-export function extractDocLinksFromContent(content: unknown): ExtractedDocLink[] {
+export function extractDocLinksFromContent(content: unknown, external = false): ExtractedDocLink[] {
   if (!content || typeof content !== "object") return [];
   const out: ExtractedDocLink[] = [];
   let blockOrd = 0;
@@ -216,9 +237,24 @@ export function extractDocLinksFromContent(content: unknown): ExtractedDocLink[]
     if (type !== "doc" && hasInlineChildren) {
       const here = blockOrd++;
       let segments: DocLinkSegment[] | null = null;
-      for (const child of children) {
+      for (const [index,child] of children.entries()) {
         if (!child || typeof child !== "object") continue;
         const c = child as Record<string, unknown>;
+        if (external && c.type === "text" && Array.isArray(c.marks) &&
+            (n.attrs as {documentRole?: string})?.documentRole !== "board") {
+          const mark = c.marks.find(m => m?.type === "link");
+          const ref = feishuReference(mark?.attrs?.href, String(c.text || ""));
+          if (ref) {
+            const previous = out.at(-1);
+            const before = children[index-1] as {marks?: Array<{type?: string;attrs?: {href?: string}}>} | undefined;
+            if (previous?.blockIndex === here && previous.external?.href === ref.href &&
+                before?.marks?.some(m => m.type === "link" && m.attrs?.href === mark.attrs.href)) {
+              previous.external.label += String(c.text || "");
+            } else {
+              out.push({target:ref.id,external:ref,blockIndex:here,segments:[]});
+            }
+          }
+        }
         if (c.type === "docLink") {
           const attrs = (c.attrs as Record<string, unknown>) || {};
           const target = String(attrs.docId || "");
@@ -254,7 +290,7 @@ export function computeDocRelations(
   allItems: DocLinkItemMeta[],
 ): {
   backlinks: BacklinkGroup[];
-  outgoingRefs: Array<{ id: string; item?: DocLinkItemMeta }>;
+  outgoingRefs: OutgoingRef[];
 } {
   const liveById = new Map<string, DocLinkItemMeta>();
   for (const item of allItems) {
@@ -264,13 +300,13 @@ export function computeDocRelations(
   }
 
   // Outgoing references from current document (unique target IDs in order of appearance)
-  const ownLinks = extractDocLinksFromContent(currentContent);
+  const ownLinks = extractDocLinksFromContent(currentContent, true);
   const seenTargets = new Set<string>();
-  const outgoingRefs: Array<{ id: string; item?: DocLinkItemMeta }> = [];
+  const outgoingRefs: OutgoingRef[] = [];
   for (const link of ownLinks) {
     if (!seenTargets.has(link.target)) {
       seenTargets.add(link.target);
-      outgoingRefs.push({ id: link.target, item: liveById.get(link.target) });
+      outgoingRefs.push(link.external ? { id: link.target, external:link.external } : { id: link.target, item: liveById.get(link.target) });
     }
   }
 
@@ -594,6 +630,14 @@ export function DocumentReferencesBox({
           <div className="qm-refs-empty">暂未引用其他文档</div>
         ) : (
           outgoingRefs.slice(0, shown).map((ref, i) => {
+            if (ref.external) return (
+              <div key={ref.id} className="qm-ref-out-row">
+                <a className="qm-ref-out-btn is-alive" href={ref.external.href} target="_blank" rel="noopener noreferrer" title={ref.external.label}>
+                  <FileText size={16} className="qm-bl-doc-icon" />
+                  <span className="qm-ref-out-title">{ref.external.label}</span>
+                </a>
+              </div>
+            );
             const alive = Boolean(ref.item && !ref.item.deleted);
             const label = alive ? displayItemTitle(ref.item) : "此文档已被删除";
             return (

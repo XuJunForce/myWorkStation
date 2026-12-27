@@ -1,0 +1,14 @@
+.rc-pair-code {font:600 30px/1.5 var(--font-mono,monospace);letter-spacing:.23em;text-align:center}
+.computers-canvas .rc-paired-rack {margin-top:12px}
+.raft-shell .rc-paired-rack .computer-agent-avatars button {width:auto;padding:3px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.raft-shell .rc-job-line {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:9px;padding:10px 0;box-shadow:inset 0 1px var(--collab-line)}
+.rc-job-line>div {min-width:140px;flex:1}
+.rc-job-line b {display:flex;align-items:center;gap:6px}
+.raft-shell .rc-management :is(.rc-job-line button,button.rc-start) {display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;padding:6px 10px;border-radius:7px;font-size:13px;background:var(--rc-menu,var(--raft-paper))}
+.raft-shell .rc-management button.rc-start {background:var(--raft-yellow);color:#181412}
+.raft-shell .rc-management .rc-job-line button {color:var(--raft-ink);box-shadow:var(--collab-shadow,0 1px 4px #1112)}
+.rc-management .rc-settings-form > code {font-size:12px;overflow-wrap:anywhere}
+.raft-shell .rc-management .rc-job-line button:hover {color:var(--tone-danger,#e36b4a)}
+.raft-shell .rc-management button.rc-start:hover {filter:brightness(1.05)}
+.raft-shell .computer-profile .computer-bg-row {font-size:12px;color:var(--raft-muted);padding:4px 7px;display:flex;align-items:center;justify-content:space-between;border-radius:6px}
+.raft-shell .computer-profile .computer-bg-row:hover{background:var(--collab-soft);color:var(--raft-ink)}

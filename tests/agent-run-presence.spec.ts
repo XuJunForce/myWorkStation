@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { fulfillAgentSync } from './fixtures/agent-sync'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 for (const appearance of ['light', 'dark'] as const) {
   test(`shows live Agent runs in tasks and chat in ${appearance} mode`, async ({ page }) => {
@@ -35,10 +38,10 @@ for (const appearance of ['light', 'dark'] as const) {
     const runs = page.getByRole('region', { name: 'Agent 执行' })
     await expect(runs).toContainText('#示例项目 · 星云')
     await expect(runs).toContainText('排队中')
-    await expect(page.getByRole('heading', { name: '全部任务 (Tasks)' }).locator('..')).toContainText('0 个跨频道任务')
+    await expect(page.getByTestId('channel-task-panel').getByRole('heading', { name: '任务 0', exact:true })).toBeVisible()
     await page.getByTestId('channel-task-view-list').click()
     await expect(runs).toBeVisible()
-    const search = page.getByPlaceholder('搜索 #编号 或任务标题…')
+    const search = page.getByRole('searchbox', {name:'搜索任务'})
     await search.fill('不匹配')
     await expect(runs).toHaveCount(0)
     await search.fill(request.content)

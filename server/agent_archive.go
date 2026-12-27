@@ -10,15 +10,28 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 var agentArchiveName = regexp.MustCompile(`^agents-history-[a-f0-9]{32}\.json$`)
+
+func (h *AgentHub) manifest() string {
+	if h.botMode {
+		return "bots.json"
+	}
+	return "agents.json"
+}
+
+func (h *AgentHub) newArchiveName() string {
+	return strings.TrimSuffix(h.manifest(), ".json") + "-history-" + id() + ".json"
+}
 
 func (h *AgentHub) loadArchive(name string) error {
 	if name == "" {
 		return nil
 	}
-	if !agentArchiveName.MatchString(name) {
+	prefix := strings.TrimSuffix(h.manifest(), ".json") + "-history-"
+	if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".json") || !validID.MatchString(strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".json")) {
 		return fmt.Errorf("无效的归档文件名 %q", name)
 	}
 	data, err := h.db.read(h.root, name)
@@ -42,7 +55,7 @@ func (h *AgentHub) writeArchive(messages []AgentMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := "agents-history-" + id() + ".json"
+	name := h.newArchiveName()
 	if err := atomicWrite(h.root, name, data); err != nil {
 		return "", err
 	}
@@ -102,6 +115,8 @@ func (h *AgentHub) editMessageLocked(mid string) *AgentMessage {
 			h.archive = slices.Clone(h.archive)
 		}
 		m := &h.archive[i]
+		m.Readers = slices.Clone(m.Readers)
+		m.Followers = slices.Clone(m.Followers)
 		m.Reactions = maps.Clone(m.Reactions)
 		for emoji, users := range m.Reactions {
 			m.Reactions[emoji] = slices.Clone(users)
@@ -114,10 +129,19 @@ func (h *AgentHub) editMessageLocked(mid string) *AgentMessage {
 
 func (h *AgentHub) deleteMessagesLocked(remove func(AgentMessage) bool) {
 	h.historyRevision++
-	h.ws.Messages = slices.DeleteFunc(h.ws.Messages, remove)
+	discard := func(m AgentMessage) bool {
+		if !remove(m) {
+			return false
+		}
+		if h.mutation != nil {
+			h.mutation.removedFiles = append(h.mutation.removedFiles, m.Attachments...)
+		}
+		return true
+	}
+	h.ws.Messages = slices.DeleteFunc(h.ws.Messages, discard)
 	for _, m := range h.archive {
 		if remove(m) {
-			h.archive = slices.DeleteFunc(slices.Clone(h.archive), remove)
+			h.archive = slices.DeleteFunc(slices.Clone(h.archive), discard)
 			h.archiveDirty = true
 			break
 		}

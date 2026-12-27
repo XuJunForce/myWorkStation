@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('Document cover and icon management with gallery and local upload', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/writing')
   // Create a new note
   await page.getByRole('button', { name: '新建文档', exact: true }).last().click()
   const title = page.getByRole('textbox', { name: '文档标题', exact: true })
@@ -113,7 +113,7 @@ test('Document cover and icon management with gallery and local upload', async (
 })
 
 test('1:1 Link panel, hover card, edit and remove link', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/writing')
   await page.getByRole('button', { name: '新建文档', exact: true }).last().click()
   await expect(page.getByRole('textbox', { name: '文档标题', exact: true })).toHaveValue('')
   await page.getByRole('textbox', { name: '文档标题', exact: true }).fill('超链接测试')
@@ -183,7 +183,7 @@ test('1:1 Document Mentions and Bidirectional References (#refs)', async ({ page
     }
   })
 
-  await page.goto('/')
+  await page.goto('/writing')
   // Open target document
   await page.locator('.tree-row').filter({ hasText: '架构设计规范' }).click()
 
@@ -210,7 +210,7 @@ test('1:1 Trash View table, subtree grouping, restore and empty confirmation', a
   // 2. Delete the folder subtree via API
   await request.post('/api/trash', { data: { action: 'delete', ids: [folder.id] } })
 
-  await page.goto('/')
+  await page.goto('/writing')
   // 3. Navigate to Trash
   await page.getByRole('button', { name: '回收站', exact: true }).click()
   const trashView = page.getByRole('button', { name: '清空回收站', exact: true })

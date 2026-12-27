@@ -40,9 +40,6 @@ func runtimeModelSuggestions(runtime string) RuntimeModelCatalog {
 		c.FastMode = true
 	case "doubao":
 		c.CustomReasoning = true
-	case "deepseek":
-		c.DefaultModel = "deepseek-chat"
-		c.Models = []RuntimeModelChoice{{ID: "deepseek-chat", Label: "deepseek-chat"}, {ID: "deepseek-reasoner", Label: "deepseek-reasoner"}}
 	}
 	return c
 }
@@ -99,8 +96,11 @@ func codexCachedModelChoices(path string) []RuntimeModelChoice {
 	}
 	return choices
 }
-func runtimeCatalog(rt string) RuntimeModelCatalog {
+func (h *AgentHub) runtimeCatalog(rt string) RuntimeModelCatalog {
 	c := runtimeModelSuggestions(rt)
+	if rt == "deepseek" {
+		return h.harnessCatalog(c)
+	}
 	if rt == "codex" {
 		home := os.Getenv("CODEX_HOME")
 		if home == "" {
@@ -119,7 +119,8 @@ func runtimeCatalog(rt string) RuntimeModelCatalog {
 	return c
 }
 func (a *App) runtimeModels(w http.ResponseWriter, r *http.Request) {
-	reply(w, 200, runtimeCatalog(canonicalMemberRuntime(r.PathValue("runtime"))))
+	w.Header().Set("Cache-Control", "no-store")
+	reply(w, 200, a.agents.runtimeCatalog(canonicalMemberRuntime(r.PathValue("runtime"))))
 }
 func isKnownReasoning(value string) bool {
 	switch value {
@@ -152,6 +153,10 @@ func modelFastMode(c RuntimeModelCatalog, model string) bool {
 }
 func normalizeRuntimeModel(runtime, model string) string {
 	model = strings.TrimSpace(model)
+	// Old HTTP agents used these retired aliases. Follow the Harness default.
+	if runtime == "deepseek" && (model == "deepseek-chat" || model == "deepseek-reasoner") {
+		return ""
+	}
 	if model == "默认" || strings.EqualFold(model, "default") || (model != "" && canonicalMemberRuntime(model) == canonicalMemberRuntime(runtime)) {
 		return ""
 	}

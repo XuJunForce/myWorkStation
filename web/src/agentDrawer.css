@@ -1,0 +1,153 @@
+/* Keep a profile independent of the conversation and task dock beside it. */
+.raft-shell .rc-agent-drawer {
+  --member-canvas:var(--raft-paper); --member-ink:var(--raft-ink); --member-muted:var(--raft-muted);
+  --member-line:var(--rc-line); --member-card:var(--rc-soft); --member-field:var(--rc-soft);
+  display:flex; color:var(--raft-ink); font:14px/22px 'Members Grotesk','PingFang SC',sans-serif;
+}
+.rc-agent-drawer .raft-agent-detail-wrap { min-width:0; container:profile / inline-size; }
+.rc-agent-drawer :is(.rc-profile-heading,.rc-drawer-tabs,.members-agent-profile,.rc-profile-activity,.rc-agent-chat) button:not(.members-modal button,.aw-composer button) {
+  appearance:none; border:0; background:none; color:inherit; font:inherit; padding:0; cursor:pointer; border-radius:6px;
+}
+.rc-agent-drawer .rc-profile-heading,.rc-agent-drawer .rc-drawer-tabs {
+  display:flex; align-items:center; flex:none; gap:8px; height:44px; padding:0 12px 0 16px; box-shadow:inset 0 -1px var(--rc-line);
+}
+.rc-agent-drawer .rc-profile-heading > :is(.raft-avatar,.members-avatar) {
+  flex:none; width:27px; height:27px; border-radius:4px !important;
+}
+.rc-profile-heading strong { flex:none; max-width:38%; font-size:16px; font-weight:700; line-height:24px; }
+.rc-profile-heading > span:last-of-type { color:var(--raft-muted); font:12px/18px var(--rc-mono); }
+.rc-profile-heading :is(strong,span:last-of-type),.rc-agent-hero p,.rc-profile-presence p {
+  margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;
+}
+.rc-profile-heading > div { display:flex; gap:4px; flex:none; margin-left:auto; }
+.raft-shell .rc-agent-drawer .rc-profile-heading button { height:28px; width:28px; display:grid; place-items:center; }
+.rc-profile-heading button svg { width:18px; height:18px; }
+.raft-shell .rc-agent-drawer :is(.rc-profile-heading button,.rc-drawer-tabs button,.rc-trace-list button:enabled,.rc-usage-link):hover {
+  background:var(--dm-hover);
+}
+.rc-agent-drawer .rc-profile-actions .raft-agent-top-actions { display:flex; flex-direction:column; align-items:stretch; gap:3px; }
+.rc-agent-drawer .rc-profile-actions .raft-agent-top-actions button { width:100%; height:32px; justify-content:flex-start; }
+.raft-shell .rc-agent-drawer .rc-drawer-tabs { gap:3px; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain; padding-right:16px; }
+.raft-shell .rc-agent-drawer .rc-drawer-tabs button[role=tab] {
+  height:34px; padding:0 12px; color:var(--raft-muted); display:inline-flex; align-items:center; gap:7px;
+  justify-content:center; font-size:14px; font-weight:600; flex:none; white-space:nowrap; border-radius:8px;
+}
+.raft-shell .rc-agent-drawer .rc-drawer-tabs button[role=tab][aria-selected=true] { background:var(--dm-active); color:var(--raft-ink); }
+.rc-agent-drawer .rc-drawer-body { padding:16px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.rc-agent-drawer .members-agent-profile { font:inherit; }
+.rc-agent-hero { display:flex; gap:16px; margin:4px 0 36px; min-width:0; }
+.rc-agent-hero > button { flex:none; align-self:flex-start; }
+.rc-agent-hero > button > :is(.members-avatar,.aw-avatar.raft-avatar) {
+  display:flex; width:99px; height:99px; border-radius:5px !important; overflow:hidden; box-shadow:3px 4px 0 var(--rc-line);
+}
+.rc-agent-hero .members-avatar i,.rc-profile-heading .members-avatar i { display:none; }
+.rc-agent-hero .aw-avatar.raft-avatar [data-slot=avatar-fallback] { width:100%; height:100%; }
+.rc-agent-hero .aw-avatar.raft-avatar .raft-pixel-svg { width:100%; height:100%; image-rendering:pixelated; }
+.rc-agent-hero > div { min-width:0; padding-top:4px; }
+.rc-agent-hero h2 { display:flex; align-items:center; gap:6px; font-size:16px; line-height:24px; margin:0; overflow-wrap:anywhere; }
+.rc-agent-hero h2 button,.rc-agent-drawer h3 button { flex:none; display:inline-flex; align-items:center; }
+.rc-agent-hero p { font:12px/18px var(--rc-mono); color:var(--raft-muted); margin:2px 0 8px; }
+.rc-agent-hero > div > div { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.rc-agent-hero small,.rc-runtime-label {
+  display:inline-flex; align-items:center; height:20px; gap:5px; padding:0 6px; background:var(--rc-soft); font:12px var(--rc-mono);
+  color:var(--raft-muted); border-radius:4px; white-space:nowrap;
+}
+.rc-runtime-label { background:#d8f3fe; color:#191614; }
+[data-theme=dark] .rc-runtime-label { background:#383835; color:var(--raft-ink); }
+.rc-agent-drawer .members-agent-profile .rc-profile-activity.recent {
+  background:color-mix(in srgb,var(--raft-ink) 3%,var(--raft-paper)); border:0; border-radius:10px;
+  padding:16px; margin:0 0 16px; box-shadow:0 2px 10px rgba(0,0,0,.035);
+}
+.raft-shell .rc-agent-drawer .rc-profile-activity.recent > button {
+  display:flex; align-items:center; gap:3px; height:18px; font-size:12px; font-weight:600; color:var(--raft-muted);
+}
+.rc-profile-presence { display:flex; align-items:center; gap:12px; margin:12px 0; }
+.rc-profile-presence > div { min-width:0; }
+.rc-profile-presence .rc-presence-mascot { width:40px; flex:none; }
+.rc-profile-presence p { color:var(--raft-muted); margin-top:2px; }
+.rc-agent-drawer .rc-trace-list { display:flex; flex-direction:column; gap:4px; padding-top:12px; box-shadow:inset 0 1px var(--rc-line); }
+.raft-shell .rc-agent-drawer .rc-trace-list button {
+  display:flex; align-items:baseline; text-align:left; gap:8px; padding:4px 0; color:var(--raft-muted); width:100%;
+}
+.rc-trace-list time { font:12px/18px var(--rc-mono); flex:none; }
+.rc-trace-list button > span { min-width:0; overflow-wrap:anywhere; flex:1; }
+.rc-trace-list button > svg { flex:none; }
+.rc-profile-activity.recent .rc-trace-list button > span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+.raft-shell .rc-agent-drawer .rc-profile-activity:not(.recent) .rc-trace-list button { padding:10px 0; color:var(--raft-ink); }
+.rc-trace-list small { display:block; font-size:12px; line-height:18px; color:var(--raft-muted); }
+.raft-shell .rc-agent-drawer .members-agent-profile section:not(.recent) {
+  padding:12px 16px 0; margin:16px -16px 0; border:0; box-shadow:inset 0 1px var(--rc-line);
+}
+.rc-agent-drawer .members-agent-profile :is(h3,dt),.rc-agent-drawer .rc-usage-page h3 {
+  display:flex; align-items:center; justify-content:flex-start; color:var(--raft-muted); gap:6px; font-size:12px; line-height:18px; font-weight:550;
+}
+.rc-agent-drawer .members-agent-profile h3,.rc-agent-drawer .rc-usage-page h3 { margin:0 0 6px; }
+.rc-agent-drawer .members-agent-profile section > p { font:inherit; color:var(--raft-ink); white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+.rc-agent-drawer .members-agent-profile dl { grid-template-columns:96px minmax(0,1fr); gap:12px 8px; margin:16px 0 0; font:inherit; }
+.rc-agent-drawer .members-agent-profile dl :is(dd,dt) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; align-self:start; min-height:22px; }
+.rc-agent-drawer .members-agent-profile dt :is(label,span) { display:inline-flex; align-items:center; position:relative; }
+.rc-agent-drawer .members-agent-profile dt select { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+.rc-agent-drawer dt label:focus-within { outline:2px solid var(--dm-focus); }
+.rc-agent-drawer dd small { color:var(--raft-muted); font:12px var(--rc-mono); }
+.raft-shell .rc-agent-drawer .members-agent-profile button.rc-usage-link { font-size:12px; text-align:left; line-height:18px; }
+.rc-usage-brief > div,.rc-usage-page > div:not(.rc-usage-row) { display:grid; gap:4px; }
+.rc-usage-brief > div+div,.rc-usage-page > div { margin-top:10px; }
+.rc-agent-drawer .rc-usage-page h3:not(:first-child) { margin-top:28px; }
+.rc-usage-page p,.rc-usage-brief small,.rc-usage-page small { font-size:12px; color:var(--raft-muted); line-height:18px; }
+.rc-usage-row { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto; font-size:12px; gap:8px; }
+.rc-usage-row time { font-family:var(--rc-mono); color:var(--raft-muted); }
+.rc-usage-row b { overflow-wrap:anywhere; }
+.rc-agent-drawer meter { --meter-color:#ffa474; display:block; border:0; appearance:none; width:90px; height:6px; background:var(--rc-line); border-radius:3px; }
+.rc-agent-drawer .rc-usage-page meter { width:100%; }
+.rc-agent-drawer div:nth-of-type(2) > meter { --meter-color:#50cce7; }
+.rc-agent-drawer meter::-webkit-meter-bar { background:transparent; border:none; height:6px; }
+.rc-agent-drawer meter::-webkit-meter-optimum-value { background:var(--meter-color); border-radius:3px; }
+.rc-agent-drawer meter::-moz-meter-bar { background:var(--meter-color); border-radius:3px; }
+
+/* Skills are grouped by runtime source. Only the selected file is read in full. */
+.raft-shell .rc-skill-inventory > label {
+  display:flex; align-items:center; background:var(--rc-soft); gap:8px; border-radius:8px; padding:6px 9px; margin-top:12px;
+}
+.raft-shell .rc-skill-inventory > label input {
+  min-width:0; border:0; background:transparent; color:inherit; font:inherit; font-size:13px; width:100%; outline:0;
+}
+.rc-skill-inventory > label:focus-within { outline:2px solid var(--dm-focus); }
+.rc-skill-inventory summary { margin:14px 0 8px; font-size:12px; color:var(--raft-muted); cursor:pointer; }
+.rc-skill-inventory summary code { display:block; font:11px/18px var(--rc-mono); overflow-wrap:anywhere; margin-top:2px; }
+.raft-shell .rc-skill-inventory .members-skills button {
+  text-align:left; width:100%; min-height:38px; padding:6px 4px; display:flex; gap:8px; flex-flow:row nowrap; align-items:center; justify-content:flex-start;
+}
+.raft-shell .rc-skill-inventory .members-skills button:hover { background:var(--rc-soft); }
+.rc-skill-inventory .members-skills button strong { max-width:60%; flex:none; font-size:13px; }
+.rc-skill-inventory .members-skills button :is(span,strong) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block; }
+.rc-skill-inventory .members-skills button span { min-width:0; font-size:12px; color:var(--raft-muted); }
+.rc-agent-drawer .members-agent-operations,.rc-agent-drawer .aw-memory-form { display:flex; flex-wrap:wrap; gap:6px; }
+.raft-shell .rc-agent-drawer :is(.members-agent-operations,.aw-memory-form) button,
+.raft-shell .rc-agent-drawer .rc-agent-chat > button {
+  display:inline-flex; align-items:center; gap:5px; background:var(--rc-soft); padding:5px 9px; font-size:13px;
+}
+.raft-shell .rc-agent-drawer .aw-memory-form input { min-width:95px; flex:1; padding:8px 10px; border:0; background:var(--rc-soft); color:inherit; border-radius:8px; }
+.rc-agent-drawer .aw-memory-list li { overflow-wrap:anywhere; }
+.rc-agent-drawer .raft-ws-path { background:var(--rc-soft); }
+.rc-agent-drawer .raft-ws-tree { min-height:0; overflow:auto; }
+.rc-agent-drawer .raft-ws-file.active { color:var(--raft-ink); background:var(--dm-active); }
+.rc-agent-drawer .raft-ws-viewer { min-width:0; }
+.rc-agent-drawer .rc-agent-chat { display:flex; flex-direction:column; min-height:0; flex:1; }
+.raft-shell .rc-agent-drawer .rc-agent-chat > button { margin:12px 16px 0; align-self:flex-start; }
+.rc-brief-dm { display:grid; grid-template-columns:35px minmax(0,1fr); gap:12px; margin-bottom:18px; overflow-wrap:anywhere; }
+.rc-brief-dm time { font:12px var(--rc-mono); color:var(--raft-muted); }
+.rc-brief-dm p { margin:0; }
+@container profile (max-width:520px) {
+  .rc-agent-drawer .raft-ws-split { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .rc-agent-drawer .raft-ws-tree { max-height:180px; border-right:none; box-shadow:inset 0 -1px var(--rc-line); }
+  .rc-agent-drawer .raft-profile-scroll .aw-memory-form { display:grid; grid-template-columns:minmax(0,1fr); }
+  .rc-agent-drawer .raft-profile-scroll .aw-memory-form input { width:100%; max-width:none !important; }
+}
+@container profile (max-width:360px) {
+  .rc-agent-drawer .rc-profile-heading { gap:6px; padding-inline:10px; }
+  .rc-agent-drawer .rc-profile-heading > div { gap:0; }
+  .rc-agent-drawer .rc-profile-heading strong { max-width:32%; }
+  .rc-agent-hero { gap:12px; }
+  .rc-agent-hero > button > :is(.members-avatar,.aw-avatar.raft-avatar) { width:84px; height:84px; }
+  .rc-agent-drawer .members-agent-profile dl { grid-template-columns:88px minmax(0,1fr); }
+}

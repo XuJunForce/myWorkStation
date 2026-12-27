@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 
 test('Quiet.md table shortcut creates plain 100px columns and Tab moves to the next cell end',async({page})=>{
- await page.goto('/')
+ await page.goto('/writing')
  await page.getByRole('button',{name:'新建文档',exact:true}).last().click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),table=body.locator('table')
  await body.press('ControlOrMeta+Alt+A')
@@ -48,7 +48,7 @@ test('Quiet.md table shortcut creates plain 100px columns and Tab moves to the n
 test('wide dark table uses the page margin and keeps its formatting while pinned and scrolled',async({page},testInfo)=>{
  await page.setViewportSize({width:1800,height:940})
  await page.emulateMedia({colorScheme:'dark'})
- await page.goto('/')
+ await page.goto('/writing')
  const richCell='<p><strong>条目说明</strong></p><p>这一段和前一段保留独立的间距。</p><callout emoji="💡" background-color="light-orange"><p>按条目核对</p><p>标注后续动作</p></callout><ul><li>准备事项<ul><li>检查记录</li></ul></li></ul>'
  const rows=Array.from({length:32},(_,i)=>`<tr><td><p>${i+1}</p></td><td><p>条目</p></td><td><p>状态</p></td><td>${i===0?richCell:'<p>说明</p>'}</td></tr>`).join('')
  const xml=`<title>表格视觉验收</title><h2>文档结构</h2><table><colgroup><col width="120px" span="2"/><col width="185px"/><col width="450px"/></colgroup><thead><tr><td colspan="2"><p align="center">序号与条目</p></td><th background-color="light-blue"><p><span text-color="blue">标记</span></p></th><th><p>说明</p></th></tr></thead><tbody>${rows}</tbody></table><p>表格后正文</p>`
@@ -60,9 +60,9 @@ test('wide dark table uses the page margin and keeps its formatting while pinned
  await expect(head.locator('p')).toHaveCSS('text-align','center')
  await expect(colored.locator('span')).toHaveAttribute('data-text-color','blue')
  const originalFill=await colored.evaluate(el=>getComputedStyle(el).backgroundColor)
- await expect(head).toHaveCSS('background-color','rgb(43, 43, 43)')
+ await expect(head).toHaveCSS('background-color','rgb(48, 48, 48)')
  await expect(head).toHaveCSS('box-shadow',/inset/)
- await expect(table.locator('td').first()).toHaveCSS('background-color','rgb(33, 33, 33)')
+ await expect(table.locator('td').first()).toHaveCSS('background-color','rgb(36, 36, 36)')
  const rich=table.locator('td').filter({hasText:'条目说明'})
  await expect(rich.locator(':scope > p').first()).toHaveCSS('margin-top','0px')
  await expect(rich.locator(':scope > p').first()).not.toHaveCSS('margin-bottom','0px')
@@ -130,7 +130,7 @@ test('wide dark table uses the page margin and keeps its formatting while pinned
  await wrapper.evaluate(el=>el.scrollLeft=0)
  await head.hover()
  await expect(page.locator('.source-table-controls')).toHaveCount(0)
- await expect(head).toHaveCSS('background-color','rgb(43, 43, 43)')
+ await expect(head).toHaveCSS('background-color','rgb(48, 48, 48)')
  await expect(rich.locator('.callout-body > p')).toHaveCount(2)
  await page.screenshot({path:testInfo.outputPath('dark-table-reading.png')})
 })
@@ -138,14 +138,14 @@ test('wide dark table uses the page margin and keeps its formatting while pinned
 test('Markdown tables size columns from visible content on import and paste',async({page})=>{
  const markdown='| ID | Status | Description | 中文内容 |\n| ---: | :---: | --- | --- |\n| 1 | **Done** | A longer description should get more room than a short identifier or status. | 结果 |'
  await page.emulateMedia({colorScheme:'light'})
- await page.goto('/')
+ await page.goto('/writing')
  await page.locator('input[accept=".md,.markdown,.xml"]').setInputFiles({name:'Markdown 列宽.md',mimeType:'text/markdown',buffer:Buffer.from(markdown)})
  const body=page.getByRole('textbox',{name:'文档正文',exact:true}),cols=body.locator('table col')
  const widths=()=>cols.evaluateAll(columns=>columns.map(col=>col.getBoundingClientRect().width))
  await expect(cols).toHaveCount(4)
  expect(await widths()).toEqual([50,72,480,88])
- await expect(body.locator('th').first()).toHaveCSS('background-color','rgb(244, 240, 235)')
- await expect(body.locator('td').first()).toHaveCSS('background-color','rgb(255, 253, 250)')
+ await expect(body.locator('th').first()).toHaveCSS('background-color','rgb(245, 246, 247)')
+ await expect(body.locator('td').first()).toHaveCSS('background-color','rgb(255, 255, 255)')
  await expect(body.locator('td').first()).toHaveCSS('text-align','right')
  await expect(body.locator('td').nth(1)).toHaveCSS('text-align','center')
 
@@ -166,7 +166,7 @@ test('returning to a writing document restores its own scroll position',async({p
  const content={type:'doc',content:Array.from({length:80},(_,i)=>({type:'paragraph',content:[{type:'text',text:`第 ${i+1} 段` }]}))}
  const create=(title:string)=>request.post('/api/items',{data:{kind:'note',title,parent:'',content,text:title}})
  await create('阅读位置甲');await create('阅读位置乙')
- await page.goto('/')
+ await page.goto('/writing')
  const open=async(title:string)=>{
   await page.getByRole('button',{name:title,exact:true}).first().click()
   await expect(page.getByRole('textbox',{name:'文档标题',exact:true})).toHaveValue(title)

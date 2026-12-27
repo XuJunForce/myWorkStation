@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -12,6 +13,8 @@ func (a *App) agentsCreateChannel(w http.ResponseWriter, r *http.Request) {
 		Topic         string   `json:"topic"`
 		Visibility    string   `json:"visibility"`
 		Members       []string `json:"members"`
+		Section       string   `json:"section"`
+		Pinned        bool     `json:"pinned"`
 		WorkspacePath string   `json:"workspacePath"`
 	}
 	if !decode(w, r, &in) {
@@ -41,22 +44,35 @@ func (a *App) agentsCreateChannel(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
+	if len([]rune(in.Section)) > 40 || strings.ContainsAny(in.Section, "\r\n") {
+		fail(w, 400, "分区名称最多 40 个字符")
+		return
+	}
 	members := []string{}
-	for _, m := range in.Members {
-		if i := h.agentIdx(m); i >= 0 {
+	for _, member := range in.Members {
+		i := h.agentIdx(member)
+		if i < 0 || h.ws.Agents[i].Archived {
+			fail(w, 400, "指定的成员已不可用")
+			return
+		}
+		if !slices.Contains(members, h.ws.Agents[i].ID) {
 			members = append(members, h.ws.Agents[i].ID)
 		}
 	}
-	if len(members) == 0 {
+	// An explicit empty selection means just the owner. Private channels never
+	// inherit membership, including when the client omits the list entirely.
+	if in.Members == nil && in.Visibility != "private" {
 		for _, ag := range h.ws.Agents {
-			members = append(members, ag.ID)
+			if !ag.Archived {
+				members = append(members, ag.ID)
+			}
 		}
 	}
 	vis := "public"
 	if in.Visibility == "private" {
 		vis = "private"
 	}
-	c := AgentChannel{ID: id(), Name: name, Topic: clip(in.Topic, 200), Visibility: vis, Members: members, WorkspacePath: workspace.path, Created: now()}
+	c := AgentChannel{Managers: []string{"user"}, ID: id(), Name: name, Topic: clip(in.Topic, 200), Visibility: vis, Pinned: in.Pinned, Section: strings.TrimSpace(in.Section), Members: members, WorkspacePath: workspace.path, Created: now()}
 	h.ws.Channels = append(h.ws.Channels, c)
 	h.addMessageLocked(AgentMessage{Channel: c.ID, Author: "system", Kind: "system", Content: fmt.Sprintf("频道 #%s 已创建。", name)})
 	if !h.persistRequestLocked(w) {
@@ -71,13 +87,19 @@ func (a *App) agentsUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Archived      *bool    `json:"archived"`
 		Left          *bool    `json:"left"`
+		WakeMode      *string  `json:"wakeMode"`
 		Notification  *string  `json:"notification"`
 		CollapseLong  *bool    `json:"collapseLong"`
 		Action        string   `json:"action"`
+		AddMember     string   `json:"addMember"`
 		Name          *string  `json:"name"`
 		Topic         *string  `json:"topic"`
 		Visibility    *string  `json:"visibility"`
 		Pinned        *bool    `json:"pinned"`
+		DMHidden      *bool    `json:"dmHidden"`
+		Section       *string  `json:"section"`
+		DMSection     *string  `json:"dmSection"`
+		ReadThrough   *string  `json:"readThrough"`
 		Members       []string `json:"members"`
 		WorkspacePath *string  `json:"workspacePath"`
 	}
@@ -98,7 +120,59 @@ func (a *App) agentsUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &h.ws.Channels[ci]
-	if in.Notification != nil && *in.Notification != "all" && *in.Notification != "mentions" && *in.Notification != "none" {
+	if c.IsDM {
+		if in.Name != nil || in.Topic != nil || in.Visibility != nil || in.AddMember != "" || in.Members != nil || in.Archived != nil || in.Left != nil {
+			fail(w, 400, "私信的名称、成员和可见范围由对话对象决定")
+			return
+		}
+		if in.DMSection != nil {
+			in.Section = in.DMSection
+		}
+		if in.DMHidden != nil {
+			c.DMHidden = *in.DMHidden
+			if c.DMHidden {
+				c.Pinned = false
+			}
+		}
+		// An older client must never acknowledge an unseen, newer reply.
+		if in.ReadThrough != nil && *in.ReadThrough == c.DMLatest {
+			c.DMUnread, c.AlertUnread = 0, 0
+		}
+		if in.Action == "mark_unread" {
+			c.DMUnread = max(1, c.DMUnread)
+		}
+	} else {
+		if in.DMHidden != nil || in.DMSection != nil {
+			fail(w, 400, "仅私信支持此操作")
+			return
+		}
+		if in.ReadThrough != nil && *in.ReadThrough == c.LatestID {
+			c.Unread, c.AlertUnread = 0, 0
+		}
+		if in.Action == "mark_unread" {
+			c.Unread = max(1, c.Unread)
+		}
+	}
+	if in.Section != nil {
+		section := strings.TrimSpace(*in.Section)
+		if len([]rune(section)) > 40 || strings.ContainsAny(section, "\r\n") {
+			fail(w, 400, "分区名称最多 40 个字符")
+			return
+		}
+		if c.IsDM {
+			c.DMSection = section
+		} else {
+			c.Section = section
+		}
+	}
+	if in.WakeMode != nil {
+		if c.IsDM || !slices.Contains([]string{"all", "mentions", "selective"}, *in.WakeMode) {
+			fail(w, 400, "无效的频道响应方式")
+			return
+		}
+		c.WakeMode = *in.WakeMode
+	}
+	if in.Notification != nil && *in.Notification != "" && *in.Notification != "all" && *in.Notification != "mentions" && *in.Notification != "none" {
 		fail(w, 400, "无效的通知偏好")
 		return
 	}
@@ -132,6 +206,9 @@ func (a *App) agentsUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Notification != nil {
 		c.Notification = *in.Notification
+		if c.Notification == "none" {
+			c.AlertUnread = 0
+		}
 	}
 	if in.CollapseLong != nil {
 		c.CollapseLong = *in.CollapseLong
@@ -152,16 +229,31 @@ func (a *App) agentsUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		c.Topic = clip(*in.Topic, 200)
 	}
 	if in.Visibility != nil && (*in.Visibility == "public" || *in.Visibility == "private") {
+		if *in.Visibility == "public" && h.externalChannel(c.ID) {
+			fail(w, 409, "外部频道有访客或待处理邀请，不能公开")
+			return
+		}
 		c.Visibility = *in.Visibility
 	}
 	if in.Pinned != nil {
 		c.Pinned = *in.Pinned
+		if c.Pinned {
+			c.DMHidden = false
+		}
+	}
+	if in.AddMember != "" {
+		i := h.agentIdx(in.AddMember)
+		if i < 0 || h.ws.Agents[i].Archived || c.Left || c.Archived || in.Members != nil {
+			fail(w, 409, "暂时无法将此成员添加到频道")
+			return
+		}
+		c.Members = addParticipant(c.Members, h.ws.Agents[i].ID)
 	}
 	if in.Members != nil {
 		members := []string{}
 		for _, m := range in.Members {
 			if i := h.agentIdx(m); i >= 0 {
-				members = append(members, h.ws.Agents[i].ID)
+				members = addParticipant(members, h.ws.Agents[i].ID)
 			}
 		}
 		c.Members = members
@@ -206,6 +298,8 @@ func (a *App) agentsDeleteChannel(w http.ResponseWriter, r *http.Request) {
 	for _, art := range h.ws.Artifacts {
 		if art.Channel != cid {
 			arts = append(arts, art)
+		} else {
+			delete(h.private.Reviews, art.ID)
 		}
 	}
 	h.ws.Artifacts = arts

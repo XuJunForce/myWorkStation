@@ -1,0 +1,52 @@
+.raft-shell dialog.rc-management {position:fixed;inset:0;padding:0;margin:auto;max-width:calc(100vw - 24px);max-height:min(880px,calc(100dvh - 32px));width:490px;background:var(--raft-paper);color:var(--raft-ink);border:none;border-radius:14px;box-shadow:0 18px 74px #0004;overflow:hidden;font-size:14px;line-height:1.6;text-align:left}
+.raft-shell dialog.rc-management[open]{display:flex;flex-direction:column}
+.raft-shell dialog.rc-management.rc-wide {width:650px}
+.raft-shell dialog.rc-management::backdrop {background:#100e114f;backdrop-filter:blur(3px)}
+.raft-shell .rc-management>header {padding:13px 18px;box-shadow:inset 0 -1px var(--collab-line);font-size:16px;flex:none}
+.rc-management-tabs {display:flex;align-items:center;gap:6px;padding:8px 12px;box-shadow:inset 0 -1px var(--collab-line);overflow:auto;flex:none;scrollbar-width:none}
+.raft-shell .rc-management-tabs button {display:flex;gap:6px;align-items:center;justify-content:center;padding:7px 13px;flex:none;white-space:nowrap;color:var(--raft-muted);border:none;background:none;font:inherit;border-radius:7px;cursor:pointer;font-weight:550}
+.raft-shell .rc-management-tabs button:hover {background:var(--collab-soft)}
+.raft-shell .rc-management-tabs button[aria-selected=true] {background:var(--raft-yellow);color:#181412}
+.rc-management .rc-manage-body {min-height:0;padding:17px 19px 20px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.rc-manage-body b {font-size:14px}
+.rc-management .rc-manage-block {display:flex;flex-direction:column;padding:14px 16px;gap:9px;min-width:0;border-radius:11px;background:var(--collab-soft);margin-bottom:15px}
+.rc-management :is(p,small),.rc-agent-apps small,.rc-app-approval small {color:var(--raft-muted);font-size:12px;display:block;line-height:1.6}
+.rc-management .rc-review-error {margin:5px 0 12px;color:var(--tone-danger,#c95343);border-radius:7px}
+.rc-management .rc-switch {display:flex;gap:9px;align-items:flex-start;cursor:pointer;font-size:13px}
+.rc-management .rc-switch input[type=checkbox] {margin-top:3px;accent-color:var(--raft-ink);width:15px;height:15px;flex:none}
+.rc-management input[type=search].rc-manage-search {width:100%;border:none;border-radius:8px;background:var(--collab-soft);padding:9px 12px;font:inherit;color:var(--raft-ink);margin-bottom:12px}
+.rc-management pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;color:var(--raft-ink);background:var(--raft-paper);padding:10px;border-radius:8px}
+.raft-shell .rc-management button.rc-app-row {display:flex;align-items:center;text-align:left;gap:12px;width:100%;border:0;border-radius:9px;cursor:pointer;padding:11px 10px;background:transparent;font:inherit;color:inherit}
+.raft-shell .rc-management button.rc-app-row:hover {background:var(--collab-soft)}
+.rc-app-row>span:first-child {width:38px;height:38px;border-radius:9px;background:var(--raft-yellow);color:#171413;display:grid;place-items:center;flex:none}
+.rc-app-row>span:last-child {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--raft-muted);flex:none}
+.rc-app-row>div,.rc-manage-row>div:first-child,.rc-app-approval>div {flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+.rc-manage-row {display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;padding-block:5px;justify-content:space-between}
+.raft-shell .rc-manage-row select {width:162px;max-width:100%;font:inherit;border-radius:6px;background:var(--raft-paper);color:var(--raft-ink);padding:6px;border:none}
+.raft-shell :is(.rc-manage-row,.rc-app-approval) button {display:inline-flex;justify-content:center;align-items:center;gap:5px;text-align:center;font-size:12px;border:none;border-radius:6px;background:var(--collab-soft);color:var(--raft-ink);padding:6px 10px;cursor:pointer}
+.raft-shell .rc-manage-block .rc-manage-row button {background:var(--raft-paper)}
+.raft-shell :is(.rc-management,.rc-agent-apps,.rc-app-approval) button:disabled {opacity:.6;cursor:default}
+.raft-shell :is(.rc-management,.rc-agent-apps,.rc-app-approval) button:focus-visible {outline:2px solid var(--raft-ink);outline-offset:1px}
+.raft-shell .rc-app-approval {background:var(--collab-soft);padding:12px;display:flex;gap:10px;align-items:center;border-radius:10px;margin-block:8px;flex-wrap:wrap;max-width:510px}
+.rc-app-approval code{display:block;font-size:12px;color:var(--raft-muted)}
+.rc-agent-apps {padding:14px 16px}
+.rc-agent-apps>div:first-child{margin-bottom:8px}
+.rc-management .rc-settings-form {gap:12px}
+@media(max-width:480px){.rc-management .rc-manage-body{padding:12px}.rc-management .rc-manage-block{padding:10px}.rc-management-tabs{padding:7px}.raft-shell .rc-management-tabs button{font-size:13px;padding-inline:10px}}
+
+.rc-workspace img,.rc-workspace-image img{width:100%;height:100%;border-radius:inherit;object-fit:cover}
+.rc-workspace-image{display:inline-grid;place-items:center;width:47px;height:47px;border-radius:10px;background:var(--raft-yellow);color:#161414;font-size:20px;font-weight:700}
+.rc-management .rc-settings-form .rc-file-label{cursor:pointer;position:relative;background:var(--collab-soft);padding:7px 10px;border-radius:7px;align-items:center;flex-direction:row}
+.rc-management .rc-file-label input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.rc-management .rc-download,.rc-management a{display:inline-flex;gap:4px;align-items:center;width:fit-content;text-decoration:none;color:var(--raft-ink);font-weight:560;font-size:13px}
+.rc-management a:hover{text-decoration:underline;text-underline-offset:3px}
+.rc-management .rc-download{padding:6px 11px;border-radius:8px;background:var(--collab-soft)}
+.rc-management .rc-manage-block .rc-download{background:var(--raft-paper)}
+.rc-management .rc-manage-row button svg{width:14px;height:14px}
+.rc-management .rc-manage-note,.rc-login-code{padding:9px 15px;background:var(--collab-soft);margin:5px 16px;border-radius:9px;display:flex;align-items:center;gap:6px;font-size:13px;flex-wrap:wrap}
+.rc-management .rc-manage-note[role=alert]{color:var(--tone-danger,#ce5940)}
+.rc-management .rc-login-code code{width:100%;overflow-wrap:anywhere;user-select:all}
+.raft-shell .rc-management :is(.rc-settings-form,.rc-manage-block)+:is(.rc-settings-form,.rc-manage-block){margin-top:14px}
+.rc-management .rc-manage-row>span.rc-hstack{flex-wrap:wrap}
+.rc-management .rc-manage-row button{max-width:100%;overflow-wrap:anywhere}
+.raft-shell .rc-management .rc-switch{margin-bottom:0}

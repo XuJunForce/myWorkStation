@@ -69,7 +69,7 @@ test('source header menu, left submenus, keyboard and persistent width',async({p
  await page.setViewportSize({width:2089,height:1405});await page.goto('/writing/articles/'+item.id)
  await expect(page.getByLabel('文档标题',{exact:true})).toHaveAttribute('placeholder','请输入标题')
  await expect(page.getByRole('toolbar',{name:'格式工具栏'})).toBeHidden()
- await page.getByRole('button',{name:'切换侧栏',exact:true}).click();await expect(page.locator('.activity-bar')).toBeHidden();await expect.poll(()=>page.locator('.sidebar').evaluate(el=>Math.round(el.getBoundingClientRect().right))).toBe(0)
+ await page.getByRole('button',{name:'切换侧栏',exact:true}).click();await expect(page.getByRole('button',{name:'返回工作台'})).toBeVisible();await expect.poll(()=>page.locator('.sidebar').evaluate(el=>Math.round(el.getBoundingClientRect().right))).toBe(0)
  await page.getByRole('button',{name:'文档更多',exact:true}).click()
  const menu=page.getByRole('dialog',{name:'更多操作',exact:true})
  await expect(menu.locator(':scope>button')).toHaveText(['页宽设置','查找和替换','移动到','添加到“置顶”','添加到收藏','创建副本','下载为','打印','文档信息','历史记录','更多','删除','快捷键'])

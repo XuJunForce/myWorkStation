@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171717" media="(prefers-color-scheme: dark)">
+  <title>工作站通知 · myWorkStation</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./app.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><img src="./icon-192.png" width="34" height="34" alt="">myWorkStation</header>
+  <section>
+    <div class="eyebrow">多 Agent <span>/</span> 通知</div>
+    <h1 id="title">接收工作站通知</h1>
+    <p id="detail">在电脑上打开「通知设置」，点击「添加设备」，然后输入配对码。</p>
+    <div id="install" hidden>
+      <ol>
+        <li>在 Safari 中轻点「分享」，选择「添加到主屏幕」。</li>
+        <li>从主屏幕打开「工作站通知」，输入电脑上的配对码。</li>
+      </ol>
+    </div>
+    <div id="start" hidden>
+      <label for="code">电脑上的配对码</label>
+      <input id="code" type="text" spellcheck="false" autocapitalize="characters" autocorrect="off" autocomplete="off" maxlength="20" placeholder="XXXX XXXX XXXX">
+      <button id="prepare" type="button">继续</button>
+    </div>
+    <div id="permission" hidden>
+      <label for="name">设备名称</label>
+      <input id="name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+      <button id="allow" type="button">允许通知并配对</button>
+    </div>
+    <div id="verify" hidden>
+      <span>在电脑上输入确认码</span>
+      <strong id="pin"></strong>
+      <small>只在自己的工作站输入，不要分享给他人。</small>
+    </div>
+    <div id="linked" hidden>
+      <div class="status"><i></i><b id="device"></b></div>
+      <button type="button" id="unlink" class="secondary">停止在此设备接收</button>
+    </div>
+    <div id="disconnect" hidden>
+      <button type="button" id="remove">确认停止接收</button>
+      <button type="button" id="keep" class="secondary">保留订阅</button>
+    </div>
+    <p role="status" aria-live="polite" id="feedback"></p>
+    <button id="reset" type="button" class="secondary" hidden>重新配对</button>
+  </section>
+  <footer>
+    <p>工作站需要保持运行。消息与任务请在电脑上查看。</p>
+    <details><summary>收不到通知？</summary>
+      <p>检查系统和浏览器的通知权限，确认设备联网，且工作站未暂停通知。可以在电脑的通知设置中发送测试。</p>
+      <p>若电脑提示订阅已失效，在这里先点「停止在此设备接收」，再从电脑重新添加设备。</p>
+      <p>iPhone 或 iPad 请先用 Safari 将此页添加到主屏幕，再从图标打开。</p>
+    </details>
+  </footer>
+</main>
+</body>
+</html>

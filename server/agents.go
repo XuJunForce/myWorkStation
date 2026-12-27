@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,9 @@ type AgentMemory struct {
 }
 
 type Agent struct {
+	// Populated only on a copy when serializing the directory.
+	WorkerState    string            `json:"workerState,omitempty"`
+	WorkerID       string            `json:"workerId,omitempty"`
 	Generation     uint64            `json:"generation,omitempty"`
 	RuntimeCommand string            `json:"runtimeCommand,omitempty"`
 	AvatarStyle    string            `json:"avatarStyle,omitempty"`
@@ -66,6 +70,7 @@ type Agent struct {
 	Status     string            `json:"status"` // idle | working | error | stopped
 	Activity   string            `json:"activity,omitempty"`
 	ActiveIn   string            `json:"activeThread,omitempty"`
+	LastError  string            `json:"lastError,omitempty"`
 	LastActive string            `json:"lastActive,omitempty"`
 	Created    string            `json:"created,omitempty"`
 	Runs       int               `json:"runs"`
@@ -73,48 +78,87 @@ type Agent struct {
 }
 
 type AgentChannel struct {
-	WorkspacePath string   `json:"workspacePath,omitempty"`
-	Archived      bool     `json:"archived,omitempty"`
-	Left          bool     `json:"left,omitempty"`
-	Notification  string   `json:"notification,omitempty"`
-	CollapseLong  bool     `json:"collapseLong,omitempty"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Topic         string   `json:"topic"`
-	Visibility    string   `json:"visibility,omitempty"` // public | private
-	Pinned        bool     `json:"pinned,omitempty"`
-	IsDM          bool     `json:"isDm,omitempty"`
-	DMAgent       string   `json:"dmAgent,omitempty"`
-	Members       []string `json:"members"`
-	Created       string   `json:"created"`
+	BotWorker     *BotWorker `json:"botWorker,omitempty"`
+	People        []string   `json:"people,omitempty"`
+	AllowMentions bool       `json:"allowMentions,omitempty"`
+	WakeMode      string     `json:"wakeMode,omitempty"`
+	Managers      []string   `json:"managers,omitempty"`
+	WorkspacePath string     `json:"workspacePath,omitempty"`
+	Archived      bool       `json:"archived,omitempty"`
+	Left          bool       `json:"left,omitempty"`
+	Notification  string     `json:"notification,omitempty"`
+	CollapseLong  bool       `json:"collapseLong,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Topic         string     `json:"topic"`
+	Visibility    string     `json:"visibility,omitempty"` // public | private
+	Pinned        bool       `json:"pinned,omitempty"`
+	Section       string     `json:"section,omitempty"`
+	Unread        int        `json:"unread,omitempty"`
+	AlertUnread   int        `json:"alertUnread,omitempty"`
+	LatestID      string     `json:"latestId,omitempty"`
+	IsDM          bool       `json:"isDm,omitempty"`
+	DMAgent       string     `json:"dmAgent,omitempty"`
+	DMHidden      bool       `json:"dmHidden,omitempty"`
+	DMSection     string     `json:"dmSection,omitempty"`
+	DMUnread      int        `json:"dmUnread,omitempty"`
+	DMLatest      string     `json:"dmLatest,omitempty"`
+	Members       []string   `json:"members"`
+	Created       string     `json:"created"`
 }
 
 type AgentMessage struct {
-	ID         string              `json:"id"`
-	Channel    string              `json:"channel"`
-	Thread     string              `json:"thread,omitempty"` // root message ID; empty for top-level
-	Author     string              `json:"author"`           // "user", "system", "inbox" or agent ID
-	Kind       string              `json:"kind"`             // message | system | handoff | approval | error
-	Content    string              `json:"content"`
-	Mentions   []string            `json:"mentions,omitempty"`
-	TaskID     string              `json:"taskId,omitempty"`
-	ArtifactID string              `json:"artifactId,omitempty"`
-	Reactions  map[string][]string `json:"reactions,omitempty"`
-	Saved      bool                `json:"saved,omitempty"`
-	Pinned     bool                `json:"pinned,omitempty"`
-	Recalled   string              `json:"recalled,omitempty"`
-	Created    string              `json:"created"`
+	BotExternal bool             `json:"botExternal,omitempty"` // Isolate webhook input and output from later privileged turns.
+	AppCard     *applicationCard `json:"appCard,omitempty"`
+	Reference   *FileReference   `json:"reference,omitempty"`
+	SourceTask  string           `json:"sourceTask,omitempty"`
+	NotifyOnce  []string         `json:"notifyOnce,omitempty"`
+	ID          string           `json:"id"`
+	Channel     string           `json:"channel"`
+	Thread      string           `json:"thread,omitempty"` // root message ID; empty for top-level
+	// Timeline marks conversations where normal replies stay in the main stream.
+	// Older clients and existing threaded histories retain their original layout.
+	Timeline         bool                `json:"timeline,omitempty"`
+	ReplyTo          string              `json:"replyTo,omitempty"`
+	Readers          []string            `json:"readers,omitempty"`
+	Followers        []string            `json:"followers,omitempty"`
+	Following        bool                `json:"following,omitempty"`
+	Discussion       bool                `json:"discussion,omitempty"`
+	HandoffReason    string              `json:"handoffReason,omitempty"`
+	ChangesRequested bool                `json:"changesRequested,omitempty"`
+	ReturnToSender   bool                `json:"returnToSender,omitempty"`
+	HandedBack       bool                `json:"handedBack,omitempty"`
+	ForwardedBy      string              `json:"forwardedBy,omitempty"`
+	QuoteID          string              `json:"quoteId,omitempty"`
+	Author           string              `json:"author"` // "user", "system", "inbox" or agent ID
+	Kind             string              `json:"kind"`   // message | system | handoff | approval | error
+	Content          string              `json:"content"`
+	Attachments      []AgentAttachment   `json:"attachments,omitempty"`
+	Mentions         []string            `json:"mentions,omitempty"`
+	TaskID           string              `json:"taskId,omitempty"`
+	ArtifactID       string              `json:"artifactId,omitempty"`
+	Reactions        map[string][]string `json:"reactions,omitempty"`
+	Saved            bool                `json:"saved,omitempty"`
+	Pinned           bool                `json:"pinned,omitempty"`
+	Recalled         string              `json:"recalled,omitempty"`
+	Created          string              `json:"created"`
 }
 
 type AgentApproval struct {
-	State     string `json:"state"` // pending | approved | rejected
-	Reason    string `json:"reason"`
-	Note      string `json:"note,omitempty"`
-	Requested string `json:"requested"`
-	Decided   string `json:"decided,omitempty"`
+	Question  bool     `json:"question,omitempty"`
+	Choices   []string `json:"choices,omitempty"`
+	Requester string   `json:"requester,omitempty"`
+	State     string   `json:"state"` // pending | approved | rejected
+	Reason    string   `json:"reason"`
+	Note      string   `json:"note,omitempty"`
+	Requested string   `json:"requested"`
+	Decided   string   `json:"decided,omitempty"`
 }
 
 type AgentTask struct {
+	ConversionKey  string         `json:"conversionKey,omitempty"`
+	Separate       bool           `json:"separate,omitempty"`
+	Followers      []string       `json:"followers,omitempty"`
 	LockAssignee   bool           `json:"lockAssignee,omitempty"`
 	Takeover       *AgentTakeover `json:"takeover,omitempty"`
 	Turns          int            `json:"turns,omitempty"`
@@ -145,43 +189,67 @@ type AgentTask struct {
 }
 
 type ArtifactComment struct {
-	ID      string `json:"id"`
-	Author  string `json:"author"`
-	Anchor  string `json:"anchor,omitempty"`
-	Content string `json:"content"`
-	Created string `json:"created"`
+	Attachments []AgentAttachment `json:"attachments,omitempty"`
+	Version     int               `json:"version,omitempty"`
+	Parent      string            `json:"parent,omitempty"`
+	Point       *ReviewPoint      `json:"point,omitempty"`
+	MessageID   string            `json:"messageId,omitempty"`
+	Resolved    string            `json:"resolved,omitempty"`
+	Resolver    string            `json:"resolver,omitempty"`
+	ID          string            `json:"id"`
+	Author      string            `json:"author"`
+	Anchor      string            `json:"anchor,omitempty"`
+	Content     string            `json:"content"`
+	Created     string            `json:"created"`
 }
 
 type AgentArtifact struct {
-	ID        string            `json:"id"`
-	Channel   string            `json:"channel"`
-	Thread    string            `json:"thread,omitempty"`
-	MessageID string            `json:"messageId,omitempty"`
-	Title     string            `json:"title"`
-	Kind      string            `json:"kind"` // html | markdown
-	Summary   string            `json:"summary"`
-	Content   string            `json:"content"`
-	Version   int               `json:"version"`
-	Author    string            `json:"author"`
-	Comments  []ArtifactComment `json:"comments"`
-	Created   string            `json:"created"`
-	Updated   string            `json:"updated"`
+	Noticed     bool              `json:"noticed,omitempty"`
+	NoticedAt   string            `json:"noticedAt,omitempty"`
+	Final       bool              `json:"final,omitempty"`
+	Pinned      bool              `json:"pinned,omitempty"`
+	Followed    bool              `json:"followed,omitempty"`
+	ReadVersion int               `json:"readVersion,omitempty"`
+	Unseen      bool              `json:"unseen,omitempty"`
+	Scope       string            `json:"scope,omitempty"`
+	Shared      bool              `json:"shared,omitempty"`
+	ID          string            `json:"id"`
+	Channel     string            `json:"channel"`
+	Thread      string            `json:"thread,omitempty"`
+	MessageID   string            `json:"messageId,omitempty"`
+	Title       string            `json:"title"`
+	Kind        string            `json:"kind"` // html | markdown
+	Summary     string            `json:"summary"`
+	Content     string            `json:"content"`
+	Version     int               `json:"version"`
+	Author      string            `json:"author"`
+	Comments    []ArtifactComment `json:"comments"`
+	Created     string            `json:"created"`
+	Updated     string            `json:"updated"`
 }
 
 type AgentReminder struct {
-	NextAt   string `json:"nextAt,omitempty"`
-	Repeat   bool   `json:"repeat,omitempty"`
-	ID       string `json:"id"`
-	AgentID  string `json:"agentId"`
-	Channel  string `json:"channel"`
-	Thread   string `json:"thread,omitempty"`
-	Note     string `json:"note"`
-	Schedule string `json:"schedule"` // e.g. "每日 09:00" or "2 小时后"
-	Status   string `json:"status"`   // active | fired | canceled
-	Created  string `json:"created"`
+	Discussion string `json:"discussion,omitempty"`
+	Anchor     string `json:"anchor,omitempty"`
+	NextAt     string `json:"nextAt,omitempty"`
+	Repeat     bool   `json:"repeat,omitempty"`
+	ID         string `json:"id"`
+	AgentID    string `json:"agentId"`
+	Channel    string `json:"channel"`
+	Thread     string `json:"thread,omitempty"`
+	Note       string `json:"note"`
+	Schedule   string `json:"schedule"` // e.g. "每日 09:00" or "2 小时后"
+	Status     string `json:"status"`   // active | fired | canceled
+	Created    string `json:"created"`
 }
 
 type AgentTrace struct {
+	Execution  string `json:"execution,omitempty"`
+	ImageCount int    `json:"imageCount,omitempty"`
+	TriggerID  string `json:"triggerId,omitempty"`
+	Runtime    string `json:"runtime,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Reasoning  string `json:"reasoning,omitempty"`
 	ID         string `json:"id"`
 	TaskID     string `json:"taskId,omitempty"`
 	MessageID  string `json:"messageId,omitempty"`
@@ -242,16 +310,19 @@ type FormerAgent struct {
 }
 
 type AgentWorkspace struct {
-	AgentEvents         []AgentEvent       `json:"agentEvents,omitempty"`
-	PendingJobs         []AgentQueuedJob   `json:"pendingJobs,omitempty"`
-	Routing             AgentRouting       `json:"routing"`
-	FormerAgents        []FormerAgent      `json:"formerAgents,omitempty"`
-	ComputerCreated     string             `json:"computerCreated,omitempty"`
-	ComputerName        string             `json:"computerName,omitempty"`
-	ComputerDescription string             `json:"computerDescription,omitempty"`
-	Humans              []HumanMember      `json:"humans"`
-	Invitations         []MemberInvitation `json:"invitations"`
-	InviteLink          *MemberInviteLink  `json:"inviteLink,omitempty"`
+	Bots                *BotSpace            `json:"bots,omitempty"`
+	ActivityDone        map[string]string    `json:"activityDone,omitempty"`
+	Preferences         WorkspacePreferences `json:"preferences,omitempty"`
+	AgentEvents         []AgentEvent         `json:"agentEvents,omitempty"`
+	PendingJobs         []AgentQueuedJob     `json:"pendingJobs,omitempty"`
+	Routing             AgentRouting         `json:"routing"`
+	FormerAgents        []FormerAgent        `json:"formerAgents,omitempty"`
+	ComputerCreated     string               `json:"computerCreated,omitempty"`
+	ComputerName        string               `json:"computerName,omitempty"`
+	ComputerDescription string               `json:"computerDescription,omitempty"`
+	Humans              []HumanMember        `json:"humans"`
+	Invitations         []MemberInvitation   `json:"invitations"`
+	InviteLink          *MemberInviteLink    `json:"inviteLink,omitempty"`
 
 	Version     int             `json:"version"`
 	NextTaskNum int             `json:"nextTaskNum,omitempty"`
@@ -266,34 +337,46 @@ type AgentWorkspace struct {
 }
 
 type agentJob struct {
-	id         string
-	generation uint64
-	revision   uint64
-	agent      string
-	channel    string
-	thread     string
-	taskID     string
-	trigger    string // message ID that triggered the run
-	request    string
-	hops       int
-	queuedAt   string
-	replyOnly  bool
+	restricted  bool
+	contextTask string // Read and reply inside this task without claiming ownership.
+	id          string
+	generation  uint64
+	revision    uint64
+	agent       string
+	channel     string
+	thread      string
+	taskID      string
+	trigger     string // message ID that triggered the run
+	request     string
+	hops        int
+	queuedAt    string
+	replyOnly   bool
 }
 
 // AgentRunner executes one agent turn and returns raw output (with protocol directives).
 type AgentRunner func(ctx context.Context, ag Agent, prompt string) (string, error)
 
 type AgentHub struct {
-	db               *workspaceDB
-	archive          []AgentMessage
-	archiveFile      string
-	archiveDirty     bool
-	stagedJobs       []agentJob
-	historyRevision  uint64
-	history          *agentHistoryIndex
-	computerView     ComputerInfo
-	computerChecked  time.Time
-	computerMetadata [2]string
+	botMode              bool
+	processes            processRegistry
+	links                deviceLinks
+	integrationTransport http.RoundTripper
+	portalOrigin         string
+	mailer               func(string, string, string) error
+	private              collaborationPrivate
+	pushPair             *devicePairing
+	db                   *workspaceDB
+	archive              []AgentMessage
+	archiveFile          string
+	archiveDirty         bool
+	stagedJobs           []agentJob
+	historyRevision      uint64
+	history              *agentHistoryIndex
+	computerView         ComputerInfo
+	computerChecked      time.Time
+	quota                codexQuotaCache
+	offlineMode          bool
+	computerMetadata     [2]string
 
 	mutation     *agentMutation
 	savePending  bool
@@ -308,8 +391,7 @@ type AgentHub struct {
 	running sync.WaitGroup
 	Runner  AgentRunner
 	Workdir string
-	// DeepSeekKey returns the API key configured in the monitor settings.
-	DeepSeekKey func() string
+	harness *DPSK
 }
 
 func defaultAgentMemoryMD(ag Agent) string {
@@ -335,10 +417,18 @@ func defaultAgentWorkspace() AgentWorkspace {
 
 func openAgentHub(root string) (*AgentHub, error) { return loadAgentHub(root, nil) }
 func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
-	h := &AgentHub{db: db, root: root, viewEpoch: id(), ws: defaultAgentWorkspace(), queues: map[string]chan agentJob{}, cancels: map[string]context.CancelFunc{}}
+	return loadHub(root, db, false)
+}
+
+func loadHub(root string, db *workspaceDB, botMode bool) (*AgentHub, error) {
+	h := &AgentHub{botMode: botMode, db: db, root: root, viewEpoch: id(), ws: defaultAgentWorkspace(), queues: map[string]chan agentJob{}, cancels: map[string]context.CancelFunc{}}
 	h.Runner = h.runReal
 	h.Workdir, _ = os.Getwd()
-	b, err := db.read(root, "agents.json")
+	if botMode {
+		h.ws.Channels = []AgentChannel{}
+		h.ws.Bots = &BotSpace{Profiles: map[string]*BotProfile{}}
+	}
+	b, err := db.read(root, h.manifest())
 	if err == nil {
 		var loaded agentWorkspaceDisk
 		if e := json.Unmarshal(b, &loaded); e != nil {
@@ -347,12 +437,27 @@ func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
 		if loaded.Version != 1 {
 			return nil, errors.New("不支持的 Agent 工作区版本")
 		}
-		h.ws = loaded.AgentWorkspace
+		h.ws, h.private = loaded.AgentWorkspace, loaded.Private
+		if botMode != (h.ws.Bots != nil) {
+			return nil, errors.New("工作区类型不匹配")
+		}
+		if botMode && h.ws.Bots.Profiles == nil {
+			h.ws.Bots.Profiles = map[string]*BotProfile{}
+		}
 		if err := h.loadArchive(loaded.ArchiveFile); err != nil {
 			return nil, fmt.Errorf("无法读取 Agent 消息归档，保留文件并停止启动: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	}
+	if botMode {
+		for _, b := range h.ws.Bots.Profiles {
+			for i := range b.Runs {
+				if b.Runs[i].Delivery == "sending" {
+					b.Runs[i].Delivery = "unknown"
+				}
+			}
+		}
 	}
 	if len(h.ws.Humans) == 0 {
 		h.ws.Humans = []HumanMember{{ID: "user", Name: "我", Handle: "user", Role: "Owner", Color: "#0198a7", Created: now()}}
@@ -394,13 +499,16 @@ func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
 		if h.ws.Agents[i].Computer == "" {
 			h.ws.Agents[i].Computer = "local"
 		}
-		if h.ws.Agents[i].Model == "" {
+		if ag := &h.ws.Agents[i]; canonicalMemberRuntime(ag.Runtime) == "deepseek" {
+			ag.Runtime, ag.Command = "deepseek", harnessCommand
+			ag.Model = normalizeRuntimeModel(ag.Runtime, ag.Model)
+		} else if ag.Model == "" {
 			h.ws.Agents[i].Model = h.ws.Agents[i].Runtime
 		}
 		if h.ws.Agents[i].Created == "" {
 			h.ws.Agents[i].Created = now()
 		}
-		if h.ws.Agents[i].MemoryMD == "" && !h.ws.Agents[i].Archived {
+		if !botMode && h.ws.Agents[i].MemoryMD == "" && !h.ws.Agents[i].Archived {
 			h.ws.Agents[i].MemoryMD = defaultAgentMemoryMD(h.ws.Agents[i])
 		}
 		if len(h.ws.Agents[i].Notes) == 0 && !h.ws.Agents[i].Archived {
@@ -408,6 +516,13 @@ func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
 		}
 	}
 	for i := range h.ws.Channels {
+		if ch := &h.ws.Channels[i]; ch.IsDM {
+			ch.Visibility = "private"
+			ch.Members = []string{ch.DMAgent}
+			if ai := h.agentIdx(ch.DMAgent); ai >= 0 && (!botMode || ch.ID == "dm:"+ch.DMAgent) {
+				ch.Name, ch.Topic = h.ws.Agents[ai].Name, h.ws.Agents[ai].Specialty
+			}
+		}
 		if h.ws.Channels[i].Visibility == "" {
 			h.ws.Channels[i].Visibility = "public"
 		}
@@ -440,6 +555,8 @@ func loadAgentHub(root string, db *workspaceDB) (*AgentHub, error) {
 	if h.ws.Agents == nil {
 		h.ws.Agents = []Agent{}
 	}
+	h.trimAppState(true)
+	h.recoverProcessesLocked()
 	if db != nil && os.IsNotExist(err) {
 		if e := h.saveWorkspaceLocked(); e != nil {
 			return nil, e
@@ -493,7 +610,7 @@ func (h *AgentHub) ensureDMChannelLocked(cid string) int {
 	}
 	agID := strings.TrimPrefix(cid, "dm:")
 	ai := h.agentIdx(agID)
-	if ai < 0 {
+	if ai < 0 || h.ws.Agents[ai].ID != agID {
 		return -1
 	}
 	ag := h.ws.Agents[ai]
@@ -530,8 +647,11 @@ func normalizeAgentHandle(value string) string {
 func (h *AgentHub) parseMentions(s string) []string {
 	seen := map[string]bool{}
 	out := []string{}
-	for _, m := range reMention.FindAllStringSubmatch(s, -1) {
-		if i := h.agentIdx(m[1]); i >= 0 && !seen[h.ws.Agents[i].ID] {
+	for _, m := range reMention.FindAllStringSubmatchIndex(s, -1) {
+		if !mentionBoundary(s, m[0]) {
+			continue
+		}
+		if i := h.agentIdx(s[m[2]:m[3]]); i >= 0 && !seen[h.ws.Agents[i].ID] {
 			seen[h.ws.Agents[i].ID] = true
 			out = append(out, h.ws.Agents[i].ID)
 		}
@@ -552,9 +672,45 @@ func (h *AgentHub) addMessageLocked(m AgentMessage) AgentMessage {
 	if m.Kind == "" {
 		m.Kind = "message"
 	}
+	if m.Thread != "" && m.TaskID != "" {
+		if ti := h.taskIdx(m.TaskID); ti >= 0 && h.ws.Tasks[ti].Separate && h.ws.Tasks[ti].Thread == m.Thread {
+			m.Discussion = true
+		}
+	}
+	if m.Thread == "" && m.Kind == "message" && h.canAccessLocked(m.Author, m.Channel) {
+		m.Followers = addParticipant(m.Followers, m.Author)
+	}
 	h.ws.Messages = append(h.ws.Messages, m)
+	h.trackParticipantsLocked(m)
+	if ci := h.channelIdx(m.Channel); ci >= 0 {
+		ch := &h.ws.Channels[ci]
+		incoming := m.Author != "user" && !(m.Thread != "" && m.ArtifactID != "") && (m.Kind == "message" || m.Kind == "error" || m.Kind == "approval")
+		if m.Author == "user" {
+			ch.AlertUnread = 0
+		} else if incoming && h.shouldAlertLocked(*ch, m) {
+			ch.AlertUnread++
+			h.stagePushLocked(m)
+		}
+		if ch.IsDM {
+			ch.DMHidden, ch.DMLatest = false, m.ID
+			if m.Author == "user" {
+				ch.DMUnread = 0
+			} else if incoming {
+				ch.DMUnread++
+			}
+		} else {
+			ch.LatestID = m.ID
+			if m.Author == "user" {
+				ch.Unread = 0
+			} else if incoming {
+				ch.Unread++
+			}
+		}
+	}
 	h.historyRevision++
-	h.publishAgentEventsLocked(m)
+	if !m.BotExternal {
+		h.publishAgentEventsLocked(m)
+	}
 	return m
 }
 func (h *AgentHub) traceLocked(t AgentTrace) {
@@ -571,6 +727,14 @@ func (h *AgentHub) rememberLocked(ai int, content, source string) {
 		if m.Content == content {
 			return
 		}
+	}
+	if h.botMode {
+		ag := &h.ws.Agents[ai]
+		if len([]rune(ag.MemoryMD))+len([]rune(content))+3 > 64000 {
+			h.traceLocked(AgentTrace{Actor: ag.ID, Action: "memory_full", Reason: "记忆已满，请先整理 MEMORY.md"})
+			return
+		}
+		h.backupBotMemoryLocked(ag)
 	}
 	mem := append(h.ws.Agents[ai].Memory, AgentMemory{ID: id(), Content: content, Source: source, Created: now()})
 	if len(mem) > agentMaxMemory {
@@ -637,6 +801,8 @@ func suffix(note string) string {
 
 func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Bot            botSeed           `json:"bot"`
+		WorkerID       string            `json:"workerId"`
 		Name           string            `json:"name"`
 		Handle         string            `json:"handle"`
 		Runtime        string            `json:"runtime"`
@@ -664,6 +830,10 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	defer finish()
 	name := strings.TrimSpace(in.Name)
+	if h.botMode && (len([]rune(name)) > 40 || strings.ContainsAny(name, "\r\n") || len([]rune(in.Handle)) > 48 || in.WorkerID != "") {
+		fail(w, 400, "请检查 Bot 的名称、标识和运行位置")
+		return
+	}
 	if name == "" {
 		fail(w, 400, "Agent 名称不能为空")
 		return
@@ -681,7 +851,7 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.agentIdx(handle) >= 0 {
+	if h.agentIdx(handle) >= 0 || slices.ContainsFunc(h.ws.Humans, func(p HumanMember) bool { return p.Handle == handle || p.ID == handle }) || handle == "system" || handle == "inbox" || handle == "user" {
 		fail(w, 409, "该 @handle 已被使用")
 		return
 	}
@@ -695,8 +865,7 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 		"pi":           "pi-agent --query",
 		"kimi code":    "kimi-cli --agent",
 		"kimi":         "kimi-cli --agent",
-		"deepseek":     "DeepSeek API · deepseek-chat",
-		"deepseek api": "DeepSeek API · deepseek-chat",
+		"deepseek":     harnessCommand,
 		"doubao":       "doubao -p --permission-mode ask_always",
 		"doubao cli":   "doubao -p --permission-mode ask_always",
 		"hermes":       "hermes-agent --query",
@@ -711,6 +880,10 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 	cmd, ok := cmdMap[rt]
 	if !ok {
 		fail(w, 400, "不支持的运行时")
+		return
+	}
+	if h.botMode && !slices.Contains([]string{"codex", "claude", "deepseek", "doubao", "hermes"}, rt) {
+		fail(w, 400, "请选择本机支持的 Bot 运行时")
 		return
 	}
 	role := "Member"
@@ -741,17 +914,33 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 		Status:    "idle",
 		Created:   now(),
 	}
-	if err := validateRuntimeConfig(ag); err != nil {
+	if err := h.validateRuntimeConfig(ag); err != nil {
 		fail(w, 400, err.Error())
 		return
+	}
+	if in.WorkerID != "" {
+		if err := h.bindDevice(&ag, in.WorkerID); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
 	}
 	ag.MemoryMD = defaultAgentMemoryMD(ag)
 	ag.Notes = map[string]string{}
 	h.ws.Agents = append(h.ws.Agents, ag)
+	if h.botMode {
+		if err := h.initBotLocked(&h.ws.Agents[len(h.ws.Agents)-1], in.Bot, in.Persona); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		ag = h.ws.Agents[len(h.ws.Agents)-1]
+	}
 	// New agents automatically join #general (#all)
-	if ci := h.channelIdx("general"); ci >= 0 {
+	if ci := h.channelIdx("general"); !h.botMode && ci >= 0 && h.ws.Channels[ci].Visibility != "private" {
 		h.ws.Channels[ci].Members = append(h.ws.Channels[ci].Members, ag.ID)
-		h.addMessageLocked(AgentMessage{Channel: "general", Author: "system", Kind: "system", Content: fmt.Sprintf("新 Agent 队友 %s (@%s · %s) 已加入工作区。", ag.Name, ag.Handle, ag.Runtime)})
+		m := h.addMessageLocked(AgentMessage{Channel: "general", Author: "system", Kind: "system", Content: fmt.Sprintf("新 Agent 队友 %s (@%s · %s) 已加入工作区。", ag.Name, ag.Handle, ag.Runtime)})
+		if h.ws.Preferences.Introduce && !h.ws.Preferences.HideAll {
+			h.enqueueLocked(agentJob{agent: ag.ID, channel: "general", thread: m.ID, trigger: m.ID, request: "请在 #all 用一句话介绍自己和能帮大家做的事。只用中文回复问候语。", replyOnly: true, restricted: ag.Runtime == "codex"})
+		}
 	}
 	h.traceLocked(AgentTrace{Actor: "user", Action: "create_agent", Output: "@" + ag.Handle, Reason: "创建新 Agent 成员：" + ag.Specialty})
 	if !h.persistRequestLocked(w) {
@@ -764,6 +953,7 @@ func (a *App) agentsCreateAgent(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) agentsUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		BotIcon        *string            `json:"botIcon"`
 		AvatarStyle    *string            `json:"avatarStyle"`
 		AvatarURL      *string            `json:"avatarUrl"`
 		RuntimeCommand *string            `json:"runtimeCommand"`
@@ -829,7 +1019,15 @@ func (a *App) agentsUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		ag.Name = clip(*in.Name, 40)
 	}
 	if in.Persona != nil {
-		ag.Persona = clip(*in.Persona, 1000)
+		if h.botMode {
+			if len([]rune(*in.Persona)) > 32000 {
+				fail(w, 400, "SOUL.md 最多 32000 个字符")
+				return
+			}
+			ag.Persona = *in.Persona
+		} else {
+			ag.Persona = clip(*in.Persona, 1000)
+		}
 	}
 	if in.Specialty != nil {
 		ag.Specialty = clip(*in.Specialty, 3000)
@@ -839,7 +1037,7 @@ func (a *App) agentsUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		cmdMap := map[string]string{
 			"claude":   "claude -p --output-format text",
 			"codex":    "codex exec --sandbox read-only",
-			"deepseek": "DeepSeek API · deepseek-chat",
+			"deepseek": harnessCommand,
 			"doubao":   "doubao -p --permission-mode ask_always",
 			"hermes":   "hermes-agent --query",
 		}
@@ -890,14 +1088,53 @@ func (a *App) agentsUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Runtime != nil || in.Model != nil || in.Reasoning != nil || in.FastMode != nil || in.Env != nil || in.RuntimeCommand != nil {
-		if err := validateRuntimeConfig(*ag); err != nil {
+		if err := h.validateRuntimeConfig(*ag); err != nil {
 			fail(w, 400, err.Error())
+			return
+		}
+	}
+	if ag.WorkerID != "" && !validDeviceConfiguration(*ag) {
+		fail(w, 400, "配对设备需使用标准 Codex CLI 和受支持的模型、推理强度。自定义命令或环境需先迁回本机")
+		return
+	}
+	if h.botMode {
+		if in.Name != nil {
+			ag.Name = strings.TrimSpace(*in.Name)
+			if !botName(ag.Name, 40) || h.botNameTaken(ag.Name, ag.ID) {
+				fail(w, 409, "请填写未使用的 Bot 名称，最多 40 个字符")
+				return
+			}
+		}
+		if !standardBotRuntime(*ag) {
+			if slices.ContainsFunc(h.ws.Channels, func(ch AgentChannel) bool { return ch.DMAgent == ag.ID && ch.BotWorker != nil && !ch.Archived }) {
+				fail(w, 409, "请先关闭该 Bot 的独立代码工作区，再改用其他运行时或自定义配置")
+				return
+			}
+			for i := range h.ws.Bots.Profiles[ag.ID].Rules {
+				rule := &h.ws.Bots.Profiles[ag.ID].Rules[i]
+				if (rule.Kind != "schedule" || rule.Routine != "") && rule.Enabled {
+					fail(w, 409, "请先暂停外部连接器、主动建议和记忆整理，再更新运行时配置")
+					return
+				}
+			}
+		}
+		if in.BotIcon != nil {
+			h.ws.Bots.Profiles[ag.ID].Icon = clip(*in.BotIcon, 8)
+		}
+		if in.Runtime != nil && ag.Runtime != stored.Runtime && slices.ContainsFunc(h.ws.PendingJobs, func(j AgentQueuedJob) bool { return j.Agent == ag.ID }) {
+			fail(w, 409, "请等待本轮工作结束后再切换运行时")
 			return
 		}
 	}
 	changedEnabled := stored.Enabled != candidate.Enabled
 	*stored = candidate
+	if ci := h.channelIdx("dm:" + candidate.ID); ci >= 0 {
+		h.ws.Channels[ci].Name, h.ws.Channels[ci].Topic = candidate.Name, candidate.Specialty
+	}
 	if changedEnabled {
+		if !ag.Enabled {
+			h.endAgentProcessesLocked(ag.ID, "Agent 已停止")
+		}
 		h.invalidateAgentLocked(candidate.ID)
 	}
 	if !h.persistRequestLocked(w) {
@@ -930,6 +1167,9 @@ func (a *App) agentsDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	ag := &h.ws.Agents[ai]
 	remove := r.URL.Query().Get("mode") == "delete"
+	if h.botMode {
+		h.archiveBotLocked(ag.ID, remove, workspace == "delete")
+	}
 	if ag.Archived && !remove {
 		fail(w, 404, "Agent 已归档")
 		return
@@ -942,15 +1182,11 @@ func (a *App) agentsDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		ag.MemoryMD = ""
 		ag.Notes = map[string]string{}
 	}
-	// Drop its private DM channel.
-	chans := []AgentChannel{}
-	for _, c := range h.ws.Channels {
-		if c.IsDM && c.DMAgent == ag.ID {
-			continue
-		}
-		chans = append(chans, c)
+	// Keep the original DM address and preferences for read-only history.
+	if ci := h.channelIdx("dm:" + ag.ID); ci >= 0 && remove {
+		h.ws.Channels[ci].Archived = true
+		h.ws.Channels[ci].Pinned = false
 	}
-	h.ws.Channels = chans
 	// Cancel its scheduled reminders.
 	rems := []AgentReminder{}
 	for _, r := range h.ws.Reminders {
@@ -989,6 +1225,7 @@ func (a *App) agentsDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		h.traceLocked(AgentTrace{Actor: "user", Action: "delete_agent", Output: "@" + ag.Handle, Reason: "删除 Agent 及其配置、记忆与工作区；历史消息保留作者署名"})
 		h.ws.Agents = append(h.ws.Agents[:ai], h.ws.Agents[ai+1:]...)
 	}
+	h.endAgentProcessesLocked(canceledID, "Agent 已归档或移除")
 	h.cancelAgentLocked(canceledID, true)
 	if !h.persistRequestLocked(w) {
 		return
@@ -1020,12 +1257,24 @@ func (a *App) agentsLifecycle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ag := &h.ws.Agents[ai]
+	if h.botMode {
+		if !slices.Contains([]string{"stop", "start", "unarchive", "restart", "stop_turn"}, in.Action) {
+			fail(w, 400, "不支持的 Bot 生命周期操作")
+			return
+		}
+		if in.Action == "stop" || in.Action == "restart" {
+			h.stopJobsLocked(func(job AgentQueuedJob) bool { return job.Agent == ag.ID })
+		}
+	}
 	if ag.Archived && in.Action != "unarchive" {
 		fail(w, 409, "已归档 Agent 为只读")
 		return
 	}
 	switch in.Action {
 	case "stop_turn", "stop", "restart", "reset_session", "full_reset":
+		if in.Action == "stop" || in.Action == "restart" || in.Action == "full_reset" {
+			h.endAgentProcessesLocked(ag.ID, "Agent 已停止或重启")
+		}
 		h.invalidateAgentLocked(ag.ID)
 	}
 	switch in.Action {
@@ -1033,7 +1282,7 @@ func (a *App) agentsLifecycle(w http.ResponseWriter, r *http.Request) {
 		ag.Archived = false
 		ag.Enabled = true
 		ag.Status, ag.Activity, ag.ActiveIn = "idle", "", ""
-		if ag.MemoryMD == "" && ag.Runtime != "external" {
+		if !h.botMode && ag.MemoryMD == "" && ag.Runtime != "external" {
 			ag.MemoryMD = defaultAgentMemoryMD(*ag)
 		}
 		if len(ag.Notes) == 0 && ag.Runtime != "external" {
@@ -1172,141 +1421,6 @@ func (a *App) agentsDeleteMemory(w http.ResponseWriter, r *http.Request) {
 	fail(w, 404, "记忆不存在")
 }
 
-func (a *App) agentsSaveArtifact(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		ID      string `json:"id"`
-		Channel string `json:"channel"`
-		Thread  string `json:"thread"`
-		Title   string `json:"title"`
-		Kind    string `json:"kind"`
-		Summary string `json:"summary"`
-		Content string `json:"content"`
-		Author  string `json:"author"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	h := a.agents
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	finish := h.beginMutationLocked(w)
-	if finish == nil {
-		return
-	}
-	defer finish()
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		fail(w, 400, "Artifact 标题不能为空")
-		return
-	}
-	ch := firstNonEmpty(in.Channel, "general")
-	kind := "markdown"
-	if in.Kind == "html" {
-		kind = "html"
-	}
-	author := firstNonEmpty(in.Author, "user")
-	t := now()
-	if in.ID != "" {
-		for i := range h.ws.Artifacts {
-			if h.ws.Artifacts[i].ID == in.ID {
-				h.ws.Artifacts[i].Title = clip(title, 80)
-				h.ws.Artifacts[i].Summary = clip(in.Summary, 400)
-				h.ws.Artifacts[i].Content = clip(in.Content, 120000)
-				h.ws.Artifacts[i].Kind = kind
-				h.ws.Artifacts[i].Version++
-				h.ws.Artifacts[i].Updated = t
-				if !h.persistRequestLocked(w) {
-					return
-				}
-				out := h.snapshotLocked(r)
-				out["artifact"] = h.ws.Artifacts[i]
-				reply(w, 200, out)
-				return
-			}
-		}
-	}
-	artID := id()
-	msg := h.addMessageLocked(AgentMessage{
-		Channel:    ch,
-		Thread:     in.Thread,
-		Author:     author,
-		ArtifactID: artID,
-		Content:    fmt.Sprintf("发布了交互式 Artifact 报告：《%s》", title),
-	})
-	art := AgentArtifact{
-		ID:        artID,
-		Channel:   ch,
-		Thread:    in.Thread,
-		MessageID: msg.ID,
-		Title:     clip(title, 80),
-		Kind:      kind,
-		Summary:   clip(firstNonEmpty(in.Summary, in.Content), 400),
-		Content:   clip(in.Content, 120000),
-		Version:   1,
-		Author:    author,
-		Comments:  []ArtifactComment{},
-		Created:   t,
-		Updated:   t,
-	}
-	h.ws.Artifacts = append(h.ws.Artifacts, art)
-	if !h.persistRequestLocked(w) {
-		return
-	}
-	out := h.snapshotLocked(r)
-	out["artifact"] = art
-	reply(w, 201, out)
-}
-
-func (a *App) agentsArtifactComment(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Anchor  string `json:"anchor"`
-		Content string `json:"content"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	h := a.agents
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	finish := h.beginMutationLocked(w)
-	if finish == nil {
-		return
-	}
-	defer finish()
-	aid := r.PathValue("id")
-	text := strings.TrimSpace(in.Content)
-	if text == "" {
-		fail(w, 400, "评论内容不能为空")
-		return
-	}
-	for i := range h.ws.Artifacts {
-		if h.ws.Artifacts[i].ID == aid {
-			art := &h.ws.Artifacts[i]
-			c := ArtifactComment{ID: id(), Author: "user", Anchor: clip(in.Anchor, 120), Content: clip(text, 1000), Created: now()}
-			art.Comments = append(art.Comments, c)
-			art.Updated = now()
-			if art.MessageID != "" {
-				quote := ""
-				if c.Anchor != "" {
-					quote = fmt.Sprintf("「%s」— ", c.Anchor)
-				}
-				h.addMessageLocked(AgentMessage{
-					Channel: art.Channel,
-					Thread:  art.MessageID,
-					Author:  "user",
-					Content: fmt.Sprintf("在 Artifact《%s》批注：%s%s", art.Title, quote, c.Content),
-				})
-			}
-			if !h.persistRequestLocked(w) {
-				return
-			}
-			reply(w, 201, h.snapshotLocked(r))
-			return
-		}
-	}
-	fail(w, 404, "Artifact 不存在")
-}
-
 func (a *App) agentsCreateReminder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		AgentID  string `json:"agentId"`
@@ -1335,7 +1449,7 @@ func (a *App) agentsCreateReminder(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "提醒内容不能为空")
 		return
 	}
-	rem, err := h.newReminderLocked(h.ws.Agents[ai].ID, firstNonEmpty(in.Channel, "general"), in.Thread, firstNonEmpty(in.Schedule, "每日 09:00"), in.Note, time.Now())
+	rem, err := h.newReminderLocked(h.ws.Agents[ai].ID, in.Channel, in.Thread, firstNonEmpty(in.Schedule, "每日 09:00"), in.Note, time.Now())
 	if err != nil {
 		fail(w, 400, err.Error())
 		return

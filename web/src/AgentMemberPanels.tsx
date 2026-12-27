@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AgentApplicationsAccess } from './ApplicationCenter'
+import { ComputerFacts, useFleet } from './ComputerControls'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, X, MessageSquare, Trash2, Check, FileText, Archive, RotateCcw, Square, Play, Copy, Pencil, Dices, ChevronDown } from 'lucide-react'
 import { type Agent, type AgentReminder, type AgentTrace, type ComputerInfo } from './agentWorkspaceApi'
 import { RuntimeConfigurationFields, emptyRuntimeConfiguration, runtimeConfigurationBody } from './RuntimeConfigurationFields'
 import { RuntimeModal, MemberModal, MemberAvatar, AvatarEditor, MemberSkills, runtimeName } from './MembersView'
+import { agentPresence } from './agentPresence'
 import { ACTION_LABEL, hhmm } from './agentWorkspaceLabels'
 import { PixelAvatar } from './AgentConversation'
+import { PaneSeparator } from './AgentPaneLayout'
+import { ProfileActivity, ProfileChat, ProfileHeader, ProfileOverview, ProfileUsage, type ProfileDrawer, type ProfileTab } from './AgentProfileDrawer'
 
 export function AgentDetailContent({
+  drawer,
+  panel,
   agent,
   ownerName,
   computer,
@@ -17,10 +24,11 @@ export function AgentDetailContent({
   onLifecycle,
   onAddMemory,
   onDeleteMemory,
-  onCreateReminder,
-  onDeleteReminder,
+  channelNames,
   onDelete
 }: {
+  drawer?: ProfileDrawer
+  panel?: { tab: ProfileTab; select: (tab:ProfileTab) => void }
   agent: Agent
   ownerName: string
   computer?: ComputerInfo
@@ -31,11 +39,12 @@ export function AgentDetailContent({
   onLifecycle: (body: unknown) => Promise<boolean>
   onAddMemory: (content: string) => Promise<boolean>
   onDeleteMemory: (mid: string) => Promise<boolean>
-  onCreateReminder: (body: unknown) => Promise<boolean>
-  onDeleteReminder: (id: string) => Promise<boolean>
+  channelNames: Map<string, { name:string;isDm?:boolean }>
   onDelete: (workspace: 'keep' | 'delete' | 'remove') => Promise<boolean>
 }) {
-  const [subTab, setSubTab] = useState<'profile' | 'workspace' | 'reminders' | 'activity' | 'chat' | 'apps'>('profile')
+  const [localTab, setLocalTab] = useState<ProfileTab>('profile')
+  const subTab = panel?.tab ?? localTab
+  const setSubTab = panel?.select ?? setLocalTab
   const [specialty, setSpecialty] = useState(agent.specialty)
   const [editingField,setEditingField]=useState<'name'|'description'|null>(null)
   const [fieldDraft,setFieldDraft]=useState('')
@@ -53,8 +62,6 @@ export function AgentDetailContent({
   const [newNotePath, setNewNotePath] = useState('')
   const [creatingNote, setCreatingNote] = useState(false)
   const [rawMode, setRawMode] = useState(false)
-  const [remNote, setRemNote] = useState('')
-  const [remSchedule, setRemSchedule] = useState('每日 09:00')
   const [resetModal, setResetModal] = useState(false)
   const [resetKind, setResetKind] = useState<'restart' | 'reset_session' | 'full_reset'>('restart')
   const [deleteModal, setDeleteModal] = useState(false)
@@ -75,16 +82,7 @@ export function AgentDetailContent({
 
   const noteFiles = Object.keys(agent.notes || {})
 
-  return (
-    <div className="raft-agent-detail-wrap">
-      <div className="raft-agent-top-bar">
-        <div className="raft-agent-top-id">
-          <PixelAvatar color={agent.color} name={agent.name} isAgent status={agent.archived || !agent.enabled ? 'stopped' : agent.status} />
-          <div>
-            <strong>{agent.name}</strong>
-            <span>@{agent.handle}</span>
-          </div>
-        </div>
+  const actions=(
         <div className="raft-agent-top-actions">
           <button type="button" className="raft-tool-btn" title="发私信 (DM)" onClick={onOpenDM}>
             <MessageSquare size={14} /> 私信
@@ -147,22 +145,43 @@ export function AgentDetailContent({
           )}
           <button type="button" className="raft-tool-btn warn" aria-label="删除 Agent" onClick={() => setRemoveModal(true)}><Trash2 size={13}/>删除</button>
         </div>
+  )
+  return (
+    <div className="raft-agent-detail-wrap">
+      {drawer ? <ProfileHeader agent={agent} drawer={drawer} tab={subTab} select={setSubTab} onOpenDM={onOpenDM} actions={actions}/> : <>
+      <div className="raft-agent-top-bar">
+        <div className="raft-agent-top-id">
+          <PixelAvatar color={agent.color} name={agent.name} avatarStyle={agent.avatarStyle} avatarUrl={agent.avatarUrl} isAgent status={agent.archived || !agent.enabled ? 'stopped' : agent.status} />
+          <div>
+            <strong>{agent.name}</strong>
+            <span>@{agent.handle}</span>
+          </div>
+        </div>
+        {actions}
       </div>
 
 
       <div className="raft-subtabs" aria-label="Agent 资料">
-        {([['profile','资料'],['activity','动态'],['chat','聊天'],['reminders','提醒'],['workspace','Workspace (工作区文件)'],['apps','应用']] as const).map(([id,label])=><button key={id} type="button" className={`raft-subtab ${subTab===id?'active':''}`} onClick={()=>setSubTab(id)}>{label}</button>)}
+        {([['profile','资料'],['activity','动态'],['usage','用量'],['chat','聊天'],['reminders','提醒'],['workspace','Workspace (工作区文件)'],['apps','应用']] as const).map(([id,label])=><button key={id} type="button" className={`raft-subtab ${subTab===id?'active':''}`} onClick={()=>setSubTab(id)}>{label}</button>)}
       </div>
-      {subTab === 'profile' && <div className="members-agent-profile">
+      </>}
+      {subTab === 'profile' && <div className={'members-agent-profile'+(drawer?' rc-drawer-body':'')}>
+        {drawer ? <ProfileOverview agent={agent} computer={computer} traces={traces} drawer={drawer} select={setSubTab} save={onSave}
+          edit={field=>{
+            if (field==='avatar') setAvatarOpen(true)
+            else if (field==='runtime') setRuntimeModal(true)
+            else { setEditingField(field); setFieldDraft(field==='description'?agent.specialty:agent.name) }
+          }}/> : <>
         <div className="members-agent-identity">
           <button className="members-avatar-change" aria-label="更换头像" disabled={agent.archived} onClick={()=>setAvatarOpen(true)}><span className="members-avatar-large"><MemberAvatar agent color={agent.color} name={agent.name} avatarStyle={agent.avatarStyle} avatarUrl={agent.avatarUrl} external={agent.runtime==='external'}/></span></button>
           <h2>{agent.name} {!agent.archived&&<button aria-label="编辑显示名称" onClick={()=>{setEditingField('name');setFieldDraft(agent.name)}}><Pencil size={14}/></button>}</h2>
           <p>@{agent.handle}</p><p>Agent · {runtimeName(agent.runtime)}</p>
-          <span className="members-agent-state">{agent.archived?'已归档':!agent.enabled?'已停止':agent.status==='working'?'工作中':agent.status==='error'?'异常':'在线'}</span>
+          <span className="members-agent-state">{agentPresence(agent).text}</span>
         </div>
         <section><h3>描述 {!agent.archived&&<button aria-label="编辑描述" onClick={()=>{setEditingField('description');setFieldDraft(agent.specialty)}}><Pencil size={14}/></button>}</h3><p>{agent.specialty || '没有描述'}</p></section>
-        <section><h3>信息</h3><dl><dt>角色</dt><dd><select aria-label="编辑角色" disabled={agent.archived} value={agent.role||'Member'} onChange={e=>void onSave({role:e.target.value})}><option value="Member">成员</option><option value="Admin">管理员</option></select></dd><dt>计算机</dt><dd>{agent.runtime==='external'?'外部 Agent':computer?.name||agent.computer||'本机'}</dd><dt>Computer 状态</dt><dd>{agent.runtime==='external'?(agent.lastActive?'已连接':'等待连接'):computer?.status||'未知'}</dd><dt>Computer 版本</dt><dd>{computer?.version||'—'}</dd><dt>创建时间</dt><dd>{agent.created?new Date(agent.created).toLocaleDateString('zh-CN'):'—'}</dd><dt>创建者</dt><dd>{agent.creator && agent.creator !== 'user' ? agent.creator : ownerName}</dd></dl></section>
+        <section><h3>信息</h3><dl><dt>角色</dt><dd><select aria-label="编辑角色" disabled={agent.archived} value={agent.role||'Member'} onChange={e=>void onSave({role:e.target.value})}><option value="Member">成员</option><option value="Admin">管理员</option></select></dd><ComputerFacts agent={agent} computer={computer}/><dt>创建时间</dt><dd>{agent.created?new Date(agent.created).toLocaleDateString('zh-CN'):'—'}</dd><dt>创建者</dt><dd>{agent.creator && agent.creator !== 'user' ? agent.creator : ownerName}</dd></dl></section>
         {agent.runtime!=='external'&&<section><h3>运行时配置 {!agent.archived&&<button aria-label="编辑运行时配置" onClick={()=>setRuntimeModal(true)}><Pencil size={14}/></button>}</h3><dl><dt>运行时</dt><dd>{runtimeName(agent.runtime)}</dd><dt>模型</dt><dd>{agent.model||'默认'}</dd><dt>推理强度</dt><dd>{agent.reasoning||'默认'}</dd><dt>模式</dt><dd>{agent.fastMode?'快速':'默认'}</dd></dl></section>}
+        </>}
         {agent.runtime!=='external'&&<MemberSkills agentId={agent.id}/>}
         <section>
           <h3>长期记忆与偏好</h3>
@@ -206,13 +225,18 @@ export function AgentDetailContent({
         </section>
         <section><h3>操作</h3><div className="members-agent-operations">
          {agent.archived?<button onClick={()=>void onLifecycle({action:'unarchive'})}><RotateCcw size={14}/>取消归档</button>:<><button onClick={()=>void onLifecycle({action:agent.enabled?'stop':'start'})}>{agent.enabled?<Square size={14}/>:<Play size={14}/>} {agent.enabled?'停止 Agent':'启动 Agent'}</button>{agent.runtime!=='external'&&<button onClick={()=>setResetModal(true)}><RotateCcw size={14}/>重启 / 重置</button>}</>}
-         <button onClick={async()=>{await navigator.clipboard.writeText(JSON.stringify({id:agent.id,runtime:agent.runtime,model:agent.model,status:agent.status,computer:computer?.name},null,2));setCopiedDiagnostic(true)}}><Copy size={14}/>{copiedDiagnostic?'已复制':'复制诊断信息'}</button>
+         <button onClick={async()=>{await navigator.clipboard.writeText(JSON.stringify({id:agent.id,runtime:agent.runtime,model:agent.model,status:agent.status,computer:agent.workerId?agent.computer:computer?.name},null,2));setCopiedDiagnostic(true)}}><Copy size={14}/>{copiedDiagnostic?'已复制':'复制诊断信息'}</button>
          {!agent.archived&&<button onClick={()=>{setArchiveWorkspace('keep');setDeleteModal(true)}}><Archive size={14}/>归档 Agent</button>}
          <button className="agent-delete-action" onClick={()=>setRemoveModal(true)}><Trash2 size={14}/>删除 Agent</button>
         </div></section>
       </div>}
-      {subTab==='chat'&&<div className="members-empty"><MessageSquare size={30}/><p>打开私信，查看与 {agent.name} 的聊天。</p><button onClick={onOpenDM}>私信</button></div>}
-      {subTab==='apps'&&<div className="members-empty"><p>暂无关联应用</p></div>}
+      {subTab==='usage' && <ProfileUsage agent={agent} traces={traces}/>}
+      {drawer && subTab==='activity' && <ProfileActivity agent={agent} drawer={drawer} traces={traces}/>}
+      {drawer && subTab==='chat' && <ProfileChat agent={agent} drawer={drawer} open={onOpenDM}/>}
+      {!drawer && subTab==='chat'&&<div className="members-empty"><MessageSquare size={30}/><p>打开私信，查看与 {agent.name} 的聊天。</p><button onClick={onOpenDM}>私信</button></div>}
+      {subTab==='apps' && (agent.runtime==='external'
+        ? <div className="members-empty"><p>此 Agent 的技能由外部运行时管理</p></div>
+        : <div className={'members-agent-profile'+(drawer?' rc-drawer-body':'')}><AgentApplicationsAccess agent={agent}/><MemberSkills agentId={agent.id}/></div>)}
       {editingField&&<MemberModal title={editingField==='name'?'编辑显示名称':'编辑描述'} onClose={()=>setEditingField(null)}><form onSubmit={async e=>{e.preventDefault();if(await onSave(editingField==='name'?{name:fieldDraft}:{specialty:fieldDraft}))setEditingField(null)}}><div className="members-modal-body"><textarea aria-label={editingField==='name'?'显示名称':'描述'} maxLength={editingField==='name'?40:3000} value={fieldDraft} onChange={e=>setFieldDraft(e.target.value)}/></div><footer><button type="button" onClick={()=>setEditingField(null)}>取消</button><button className="members-primary" disabled={editingField==='name'&&!fieldDraft.trim()}>保存</button></footer></form></MemberModal>}
       {avatarOpen&&<AvatarEditor avatarStyle={agent.avatarStyle} avatarUrl={agent.avatarUrl} onClose={()=>setAvatarOpen(false)} onSave={async body=>{if(await onSave(body))setAvatarOpen(false);else throw new Error('保存失败')}}/>}
       {runtimeModal&&<RuntimeModal agent={agent} computer={computer} onClose={()=>setRuntimeModal(false)} onSave={async body=>{if(await onSave(body))setRuntimeModal(false);else throw new Error('保存失败，请重试')}}/>}
@@ -221,7 +245,7 @@ export function AgentDetailContent({
       {subTab === 'workspace' && (
         <div className="raft-workspace-explorer">
           <div className="raft-ws-path">
-            <code>~/.raft/agents/{agent.id}/</code>
+            <code>{agent.name} / 工作区</code>
           </div>
           <div className="raft-ws-split">
             <div className="raft-ws-tree">
@@ -354,53 +378,26 @@ export function AgentDetailContent({
         </div>
       )}
 
-      {/* 1:1 Raft Reminders Tab (06-reminder-firing-thread.png) */}
-      {subTab === 'reminders' && (
-        <div className="raft-profile-scroll">
-          <p className="aw-muted">
-            提醒（Reminders）让 {agent.name} 按计划或延后时间主动唤醒自己并跟进线程，空闲时不消耗任何额度。
-          </p>
-          <form
-            className="aw-memory-form"
-            onSubmit={async e => {
-              e.preventDefault()
-              if (!remNote.trim()) return
-              if (await onCreateReminder({ agentId: agent.id, channel: 'general', note: remNote.trim(), schedule: remSchedule })) {
-                setRemNote('')
-              }
-            }}
-          >
-            <input
-              placeholder="调度周期（如：每日 09:00 / 2 小时后）"
-              value={remSchedule}
-              onChange={e => setRemSchedule(e.target.value)}
-              style={{ maxWidth: 160 }}
-            />
-            <input
-              placeholder="提醒跟进事项（如：检查外接磁盘温度并汇总到 #运维诊断）"
-              value={remNote}
-              onChange={e => setRemNote(e.target.value)}
-            />
-            <button type="submit" className="aw-primary" disabled={!remNote.trim()}>
-              添加提醒
-            </button>
-          </form>
-          <ul className="aw-memory-list">
-            {reminders.length === 0 && <li className="aw-muted">当前无定时提醒。</li>}
-            {reminders.map(r => (
-              <li key={r.id}>
-                <span className="aw-mem-src agent">{r.schedule}</span>
-                <span className="aw-mem-text">{r.note}</span>
-                <button type="button" onClick={() => void onDeleteReminder(r.id)} title="取消提醒">
-                  <Trash2 size={12} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {subTab === 'reminders' && <section className="raft-profile-scroll rc-reminders" aria-label="提醒列表">
+        <p>请在需要跟进的消息列里告诉 {agent.name} 何时提醒，修改和取消也在原对话中进行。</p>
+        {!reminders.length && <p className="aw-muted">暂无提醒</p>}
+        {[...reminders].sort((a,b)=>Number(b.status==='active')-Number(a.status==='active') || (a.nextAt||'').localeCompare(b.nextAt||'')).map(rem=>{
+          const ch=channelNames.get(rem.channel)
+          const href='/agents/'+(ch?.isDm?'dm/'+encodeURIComponent(rem.channel.slice(3)):'channel/'+encodeURIComponent(rem.channel))
+          const params=new URLSearchParams()
+          if(rem.discussion)params.set('task',rem.discussion)
+          else if(rem.thread)params.set('thread',rem.channel+':'+rem.thread)
+          if(rem.anchor)params.set('msg',rem.anchor)
+          return <article key={rem.id}>
+            <div><b>{rem.schedule}</b> · {({active:'已安排',fired:'已触发',canceled:'已取消',invalid:'已失效'})[rem.status]}</div>
+            <p>{rem.note}</p>
+            {rem.status==='active'&&rem.nextAt&&<time dateTime={rem.nextAt}>{new Date(rem.nextAt).toLocaleString('zh-CN')}</time>}
+            {ch&&<a href={href+'?'+params}>{ch.isDm?'@':'#'}{ch.name}{rem.discussion?' · 任务讨论':rem.thread?' · 原消息列':''} ↗</a>}
+          </article>
+        })}
+      </section>}
 
-      {subTab === 'activity' && (
+      {!drawer && subTab === 'activity' && (
         <div className="raft-profile-scroll">
           <ul className="aw-memory-list">
             {traces.length === 0 && <li className="aw-muted">暂无执行轨迹记录。</li>}
@@ -430,47 +427,37 @@ export function AgentDetailContent({
   )
 }
 
-export function AgentProfileModal({
-  agent,
-  ownerName,
-  computer,
-  reminders,
-  traces,
-  onClose,
-  onOpenDM,
-  onSave,
-  onLifecycle,
-  onAddMemory,
-  onDeleteMemory,
-  onCreateReminder,
-  onDeleteReminder,
-  onDelete
-}: {
-  agent: Agent
-  ownerName: string
-  computer?: ComputerInfo
-  reminders: AgentReminder[]
-  traces: AgentTrace[]
-  onClose: () => void
-  onOpenDM: () => void
-  onSave: (body: unknown) => Promise<boolean>
-  onLifecycle: (body: unknown) => Promise<boolean>
-  onAddMemory: (content: string) => Promise<boolean>
-  onDeleteMemory: (mid: string) => Promise<boolean>
-  onCreateReminder: (body: unknown) => Promise<boolean>
-  onDeleteReminder: (id: string) => Promise<boolean>
-  onDelete: (workspace: 'keep' | 'delete' | 'remove') => Promise<boolean>
-}) {
+export function AgentProfileModal({onClose,...props}:React.ComponentProps<typeof AgentDetailContent> & {onClose:()=>void}) {
+  const {agent,drawer}=props
+  const profileRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || document.querySelector('.dm-menu,[role="menu"]')) return
+      const dialogs = document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')
+      if (dialogs[dialogs.length - 1] !== profileRef.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [onClose])
+
+  if (drawer) return <div ref={profileRef} className="rc-agent-drawer" role="dialog" aria-modal="false" aria-label={agent.name+' 档案'}>
+    {!drawer.expanded && <PaneSeparator width={drawer.width} resize={drawer.resize} label="调整资料抽屉宽度"/>}
+    <AgentDetailContent {...props}/>
+  </div>
   return (
     <div className="aw-modal-backdrop" onClick={onClose}>
       <div
+        ref={profileRef}
         className="aw-modal raft-profile-modal"
         role="dialog"
         aria-label={`${agent.name} 档案`}
         onClick={e => e.stopPropagation()}
       >
         <div className="aw-modal-head">
-          <PixelAvatar color={agent.color} name={agent.name} isAgent status={agent.archived || !agent.enabled ? 'stopped' : agent.status} />
+          <PixelAvatar color={agent.color} name={agent.name} avatarStyle={agent.avatarStyle} avatarUrl={agent.avatarUrl} isAgent status={agent.archived || !agent.enabled ? 'stopped' : agent.status} />
           <div>
             <strong>{agent.name}</strong>
             <span>
@@ -481,20 +468,7 @@ export function AgentProfileModal({
             <X size={15} />
           </button>
         </div>
-        <AgentDetailContent ownerName={ownerName}
-          agent={agent}
-          computer={computer}
-          reminders={reminders}
-          traces={traces}
-          onOpenDM={onOpenDM}
-          onSave={onSave}
-          onLifecycle={onLifecycle}
-          onAddMemory={onAddMemory}
-          onDeleteMemory={onDeleteMemory}
-          onCreateReminder={onCreateReminder}
-          onDeleteReminder={onDeleteReminder}
-          onDelete={onDelete}
-        />
+        <AgentDetailContent {...props}/>
       </div>
     </div>
   )
@@ -515,7 +489,7 @@ const RANDOM_AGENT_NAMES = [
 
 // 1:1 with media_1794748337987_b0e3ebfd.png
 
-const SUPPORTED_RUNTIMES = [{id:'claude',name:'Claude Code'},{id:'codex',name:'Codex CLI'},{id:'deepseek',name:'DeepSeek API'},{id:'doubao',name:'Doubao CLI'},{id:'hermes',name:'Hermes Agent'}]
+const SUPPORTED_RUNTIMES = [{id:'claude',name:'Claude Code'},{id:'codex',name:'Codex CLI'},{id:'deepseek',name:'DeepSeek Harness'},{id:'doubao',name:'Doubao CLI'},{id:'hermes',name:'Hermes Agent'}]
 
 export function CreateAgentModal({
   computer,
@@ -531,14 +505,17 @@ export function CreateAgentModal({
     runtime: string
     model: string
     computer?: string
+    workerId?:string
     fastMode?: boolean
     reasoning?: string
     runtimeCommand?: string
     env?: Record<string,string>
   }) => Promise<void>
 }) {
-  const [selectedComputer, setSelectedComputer] = useState(computer?.name || '本机')
-  const computerOptions = useMemo(() => [computer?.name || '本机'], [computer?.name])
+  const [workerId, chooseWorker] = useState('')
+  const {data:fleet}=useFleet()
+  const computerOptions = [{id:'',name:computer?.name||'本机'},...(fleet?.machines||[]).filter(m=>m.codex&&m.state==='online').map(m=>({id:m.id,name:m.name+' · '+m.id.slice(0,6)}))]
+  const selectedComputer=computerOptions.find(c=>c.id===workerId)?.name||'设备离线，请重新选择'
   const [computerOpen, setComputerOpen] = useState(false)
 
   const [name, setName] = useState('ReviewBot')
@@ -578,7 +555,7 @@ export function CreateAgentModal({
   }
 
   const availableRuntimes = SUPPORTED_RUNTIMES.filter(r=>computer?.detectedRuntimes.some(p=>p.id===r.id&&p.installed))
-  const displayedRuntimes = (showAllRuntimes||!availableRuntimes.length?SUPPORTED_RUNTIMES:availableRuntimes).map(r=>r.name)
+  const displayedRuntimes = workerId?['Codex CLI']:(showAllRuntimes?SUPPORTED_RUNTIMES:availableRuntimes).map(r=>r.name)
 
   return (
     <div className="aw-modal-backdrop" onClick={()=>{if(!creating)onClose()}}>
@@ -619,7 +596,7 @@ export function CreateAgentModal({
             try {
               const settings = runtimeConfigurationBody(configuration)
               setCreating(true)
-              await onCreate({name:name.trim(),handle:name.trim().toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu,'-').replace(/^-+|-+$/g,''),specialty:description.trim(),runtime,computer:computer?.id||selectedComputer,...settings})
+              await onCreate({name:name.trim(),handle:name.trim().toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu,'-').replace(/^-+|-+$/g,''),specialty:description.trim(),runtime,computer:computer?.id||selectedComputer,workerId,...settings})
             } catch(error) {setCreateError((error as Error).message)} finally {setCreating(false)}
           }}
         >
@@ -647,21 +624,21 @@ export function CreateAgentModal({
               <div className="raft-ca-dropdown-popover" role="listbox" aria-label="选择计算机">
                 <div className="raft-ca-dropdown-group-title">可用计算节点</div>
                 {computerOptions.map(c => {
-                  const active = c === selectedComputer
+                  const active = c.id === workerId
                   return (
                     <div
-                      key={c}
+                      key={c.id}
                       role="option"
                       tabIndex={0}
                       onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
                       aria-selected={active}
                       className={`raft-ca-dropdown-option ${active ? 'active' : ''}`}
                       onClick={() => {
-                        setSelectedComputer(c)
+                        if(c.id!==workerId){chooseWorker(c.id);setConfiguration(emptyRuntimeConfiguration());if(c.id)setRuntime('Codex CLI')}
                         setComputerOpen(false)
                       }}
                     >
-                      <span className="raft-ca-option-text">{c}</span>
+                      <span className="raft-ca-option-text">{c.name}</span>
                       {active && <Check size={14} className="raft-ca-check-icon" />}
                     </div>
                   )
@@ -742,7 +719,7 @@ export function CreateAgentModal({
                 aria-label="选择运行时"
                 onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();setRuntimeOpen(false)}if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const options=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role=option]'));const index=options.indexOf(document.activeElement as HTMLElement);options[(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length]?.focus()}}}
               >
-                <div className="raft-ca-dropdown-group-title">这台 Computer 上可用</div>
+                <div className="raft-ca-dropdown-group-title">{showAllRuntimes?'所有支持的运行时':availableRuntimes.length?'这台 Computer 上可用':'未检测到可用的运行时'}</div>
                 {displayedRuntimes.map(r => {
                   const active = r === runtime
                   return (
@@ -780,7 +757,8 @@ export function CreateAgentModal({
             )}
           </div>
 
-          <RuntimeConfigurationFields runtime={runtime} value={configuration} onChange={setConfiguration} initializeDefaults/>
+          {workerId&&<p className="runtime-field-hint">已选配对设备。仅将文字、对话上下文和记忆发送到该计算机处理。</p>}
+          <RuntimeConfigurationFields paired={!!workerId} runtime={runtime} value={configuration} onChange={setConfiguration} initializeDefaults/>
           {createError&&<p className="runtime-form-error" role="alert">{createError}</p>}
 
           </div>

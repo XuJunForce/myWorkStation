@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,13 +15,15 @@ const (
 )
 
 type agentHistoryIndex struct {
-	revision uint64
-	roots    map[string][]AgentMessage
-	replies  map[string][]AgentMessage
-	byID     map[string]AgentMessage
-	counts   map[string]int
-	latest   map[string]string
-	saved    int
+	revision         uint64
+	roots            map[string][]AgentMessage
+	discussionCounts map[string]int
+	discussions      map[string][]AgentMessage
+	replies          map[string][]AgentMessage
+	byID             map[string]AgentMessage
+	counts           map[string]int
+	latest           map[string]string
+	saved            int
 }
 
 func (h *AgentHub) historyLocked() *agentHistoryIndex {
@@ -29,10 +32,27 @@ func (h *AgentHub) historyLocked() *agentHistoryIndex {
 	}
 	index := &agentHistoryIndex{
 		revision: h.historyRevision, roots: map[string][]AgentMessage{}, replies: map[string][]AgentMessage{},
+		discussions: map[string][]AgentMessage{}, discussionCounts: map[string]int{},
 		byID: make(map[string]AgentMessage, len(h.archive)+len(h.ws.Messages)), counts: map[string]int{}, latest: map[string]string{},
 	}
+	// Resolve return trips over the entire discussion, before pagination.
+	// Derived labels never modify the persisted events or original messages.
+	lastTransfer := map[string]int{}
 	for _, messages := range [][]AgentMessage{h.archive, h.ws.Messages} {
 		for _, m := range messages {
+			if m.Thread != "" && m.Discussion && m.Kind == "handoff" && m.TaskID != "" && m.Recalled == "" {
+				entries := index.discussions[m.TaskID]
+				if pos, ok := lastTransfer[m.TaskID]; ok {
+					prev := &entries[pos]
+					if m.Channel == prev.Channel && m.Thread == prev.Thread &&
+						len(prev.Mentions) == 1 && prev.Mentions[0] == m.Author &&
+						len(m.Mentions) == 1 && m.Mentions[0] == prev.Author {
+						prev.HandedBack, m.ReturnToSender = true, true
+						index.byID[prev.ID] = *prev
+					}
+				}
+				lastTransfer[m.TaskID] = len(entries)
+			}
 			index.byID[m.ID] = m
 			index.counts[m.Channel]++
 			index.latest[m.Channel] = m.Created
@@ -41,6 +61,11 @@ func (h *AgentHub) historyLocked() *agentHistoryIndex {
 			}
 			if m.Thread == "" {
 				index.roots[m.Channel] = append(index.roots[m.Channel], m)
+			} else if m.Discussion {
+				index.discussions[m.TaskID] = append(index.discussions[m.TaskID], m)
+				if m.Kind == "message" && m.Recalled == "" {
+					index.discussionCounts[m.TaskID]++
+				}
 			} else {
 				index.replies[m.Thread] = append(index.replies[m.Thread], m)
 			}
@@ -87,6 +112,7 @@ func (a *App) agentsSearch(w http.ResponseWriter, r *http.Request) {
 	params := r.URL.Query()
 	q := strings.ToLower(strings.TrimSpace(params.Get("q")))
 	channel, author := params.Get("channel"), params.Get("author")
+	thread, discussion := params.Get("thread"), params.Get("discussion")
 	var cutoff time.Time
 	switch params.Get("time") {
 	case "today":
@@ -101,46 +127,64 @@ func (a *App) agentsSearch(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	history := h.historyLocked()
 	recent := make([]agentSearchMatch, 0, agentSearchLimit)
-	var prefixMatches []agentSearchMatch
+	offset, _ := strconv.Atoi(params.Get("offset"))
+	offset = max(0, offset)
 	total := 0
+	// Prefix matches precede other matches, with stable newest-first order
+	// inside each group. Only materialize a single page, even for deep offsets.
 	relevant := params.Get("sort") == "relevant"
-	for tier, messages := range [][]AgentMessage{h.ws.Messages, h.archive} {
-		for i := len(messages) - 1; i >= 0; i-- {
-			m := messages[i]
-			if q == "" || (channel != "" && m.Channel != channel) || (author != "" && m.Author != author) {
-				continue
-			}
-			lower := strings.ToLower(m.Content)
-			if !strings.Contains(lower, q) {
-				continue
-			}
-			if !cutoff.IsZero() {
-				created, err := time.Parse(time.RFC3339Nano, m.Created)
-				if err != nil || created.Before(cutoff) {
+	passes := 1
+	if relevant {
+		passes = 2
+	}
+	for pass := range passes {
+		for tier, messages := range [][]AgentMessage{h.ws.Messages, h.archive} {
+			for i := len(messages) - 1; i >= 0; i-- {
+				m := messages[i]
+				if q == "" || m.Recalled != "" || (channel != "" && m.Channel != channel) || (author != "" && m.Author != author) {
 					continue
 				}
+				if thread != "" && (m.Discussion || m.ID != thread && m.Thread != thread) {
+					continue
+				}
+				if discussion != "" && (!m.Discussion || m.TaskID != discussion) {
+					continue
+				}
+				content, lower := m.Content, strings.ToLower(m.Content)
+				if !strings.Contains(lower, q) {
+					found := false
+					for _, file := range m.Attachments {
+						if name := strings.ToLower(file.Name); strings.Contains(name, q) {
+							content, lower, found = file.Name, name, true
+							break
+						}
+					}
+					if !found {
+						continue
+					}
+				}
+				if relevant && (pass == 0) != strings.HasPrefix(lower, q) {
+					continue
+				}
+				if !cutoff.IsZero() {
+					created, err := time.Parse(time.RFC3339Nano, m.Created)
+					if err != nil || created.Before(cutoff) {
+						continue
+					}
+				}
+				total++
+				if total <= offset || len(recent) == agentSearchLimit {
+					continue
+				}
+				match := agentSearchMatch{AgentMessage: m, Archived: tier == 1, HasReplies: len(history.replies[m.ID]) > 0}
+				match.Content = agentSearchExcerpt(content, lower, q)
+				match.Reactions, match.Mentions, match.Attachments = nil, nil, nil
+				recent = append(recent, match)
 			}
-			total++
-			results := &recent
-			if relevant && strings.HasPrefix(lower, q) {
-				results = &prefixMatches
-			}
-			if len(*results) == agentSearchLimit {
-				continue
-			}
-			match := agentSearchMatch{AgentMessage: m, Archived: tier == 1, HasReplies: len(history.replies[m.ID]) > 0}
-			// Opening a result loads the original message and its context.
-			match.Content = agentSearchExcerpt(m.Content, lower, q)
-			match.Reactions, match.Mentions = nil, nil
-			*results = append(*results, match)
 		}
 	}
 	h.mu.Unlock()
-	matches := append(prefixMatches, recent[:min(len(recent), agentSearchLimit-len(prefixMatches))]...)
-	if matches == nil {
-		matches = []agentSearchMatch{}
-	}
-	reply(w, 200, map[string]any{"messages": matches, "total": total})
+	reply(w, 200, map[string]any{"messages": recent, "total": total})
 }
 
 func agentSearchExcerpt(content, folded, query string) string {

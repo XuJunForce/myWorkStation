@@ -50,7 +50,7 @@ test('document find highlights and reveals each match inside a long paragraph',a
  const note={id:'a'.repeat(32),kind:'note',parent:'',title:'文内搜索定位',text:paragraph,updated:'2026-11-21T12:00:00Z',deleted:false,pinned:false,revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:paragraph}]}]}}
  await page.route('**/api/items',route=>route.fulfill({json:[note]}))
  await page.emulateMedia({colorScheme:'dark'})
- await page.goto('/')
+ await page.goto('/writing')
  await page.getByRole('button',{name:note.title,exact:true}).first().click()
  const scroll=page.locator('.document-scroll')
  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
@@ -100,7 +100,7 @@ test('source search ranks titles first, shows block context, and remembers views
  const extra=Array.from({length:22},(_,i)=>create((i+10).toString(16).padStart(32,'0'),`最近 ${i}`,'','2026-11-21T11:00:00Z'))
  await page.route('**/api/items',route=>route.fulfill({json:[body,folder,title,...extra]}))
  await page.emulateMedia({colorScheme:'dark'})
- await page.goto('/')
+ await page.goto('/writing')
  const open=()=>page.locator('.native-home-header,.writing-topbar').getByRole('button',{name:'搜索文档',exact:true}).click()
  await open()
  const dialog=page.getByRole('dialog',{name:'搜索文档',exact:true}),query=dialog.getByRole('combobox'),results=dialog.getByRole('option')

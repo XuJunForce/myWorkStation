@@ -19,3 +19,45 @@ html[data-mws-dpsk-theme] body {
 .mws-dpsk-account-update:hover {background:color-mix(in srgb,#4c87ff 20%,transparent)}
 .mws-dpsk-account-update:focus-visible {outline:3px solid color-mix(in srgb,#4c87ff 35%,transparent);outline-offset:2px}
 .mws-dpsk-account-update:disabled {opacity:.6;cursor:wait}
+
+/* Apply the workstation's expansion range without replacing the Harness layout. */
+@property --mws-sidebar-size {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 245px;
+}
+[data-mws-sidebar] {
+  grid-template-columns: var(--mws-sidebar-size) var(--mws-content-tracks) !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-mws-sidebar]:not([data-animating]) {
+    transition: --mws-sidebar-size var(--mws-sidebar-motion);
+  }
+}
+[data-mws-sidebar] [data-slot="sidebar"] > [style*="width"] { width: 100% !important; }
+[data-mws-sidebar] > [data-side="sidebar"] {
+  left: var(--mws-sidebar-size) !important;
+  width: 12px;
+  margin-left: -6px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+[data-mws-sidebar] > [data-side="sidebar"]::after {
+  content: '';
+  position: absolute;
+  inset: 8px 5px;
+  border-radius: 2px;
+}
+[data-mws-sidebar] > [data-side="sidebar"]:hover::after { background: color-mix(in srgb, currentColor 14%, transparent); }
+[data-mws-sidebar] > [data-side="sidebar"][data-resizing]::after { background: color-mix(in srgb, currentColor 28%, transparent); }
+[data-mws-sidebar] > [data-side="sidebar"]:focus-visible::after {
+  background: #4388ef;
+  box-shadow: 0 0 0 2px rgb(67 136 239 / 16%);
+}
+[data-mws-sidebar]:has(> [data-resizing]) { user-select: none; -webkit-user-select: none; cursor: col-resize; }
+/* Align the other handle with the actual third track when it has to shrink. */
+[data-mws-sidebar]:not([data-rightbar-collapsed]) > [data-side="rightbar"] {
+  grid-column: 3 / -1;
+  left: 0 !important;
+}

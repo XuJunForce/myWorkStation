@@ -5,7 +5,7 @@ const table=(text:string,columns=2)=>({type:'table',content:Array.from({length:2
 
 async function openDocument(page:Page,request:APIRequestContext,title:string,blocks:unknown[],reading=false){
  const item=await(await request.post('/api/items',{data:{kind:'note',parent:'',title,text:title,reading,content:{type:'doc',content:blocks}}})).json()
- await page.goto('/')
+ await page.goto('/writing')
  await page.getByRole('button',{name:title,exact:true}).first().click()
  const body=page.getByRole('textbox',{name:'文档正文',exact:true})
  await expect(body).toBeVisible()
@@ -97,7 +97,8 @@ test('scrolling the wheel during a dark-mode marquee keeps the original content 
  await page.mouse.down()
  await page.mouse.move(first!.x+40,tenth!.y+8,{steps:8})
  const marquee=page.locator('.source-block-marquee')
- await expect(marquee).toHaveCSS('background-color','rgba(255, 255, 255, 0.09)')
+ await expect(marquee).toHaveCSS('background-color','rgba(60, 114, 233, 0.3)')
+ await expect(marquee).toHaveCSS('border-radius','0px')
  await page.mouse.wheel(0,400)
  await expect.poll(()=>pane.evaluate(el=>el.scrollTop)).toBeGreaterThan(300)
  await expect(body.locator('p').nth(18)).toHaveClass(/source-block-selected/)

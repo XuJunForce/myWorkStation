@@ -18,6 +18,7 @@ type knowledgeImage struct {
 }
 
 type knowledgeImageArticle struct {
+	id     string
 	Title  string           `json:"title"`
 	URL    string           `json:"url"`
 	Images []knowledgeImage `json:"images"`
@@ -60,55 +61,62 @@ func (a *App) knowledgeArticleImages(sources []knowledgeSource) []knowledgeImage
 			continue
 		}
 		seen[source.ArticleID] = true
-		article := knowledgeImageArticle{Title: source.Title, URL: source.URL, Images: []knowledgeImage{}}
-		var doc knowledgeImageNode
-		if len(item.Content) != 0 && json.Unmarshal(item.Content, &doc) != nil {
+		if source.Hash != "" && source.Hash != knowledgeHash(item) {
 			continue
 		}
-		type heading struct {
-			level int
-			text  string
-		}
-		var headings []heading
-		var older, previous string
-		var walk func(knowledgeImageNode)
-		walk = func(node knowledgeImageNode) {
-			switch node.Type {
-			case "heading", "paragraph":
-				var contents strings.Builder
-				node.writeText(&contents)
-				text := knowledgeImageText(contents.String(), 300)
-				if node.Type == "heading" {
-					for len(headings) > 0 && headings[len(headings)-1].level >= node.Attrs.Level {
-						headings = headings[:len(headings)-1]
-					}
-					headings = append(headings, heading{node.Attrs.Level, text})
-				} else if text != "" {
-					older, previous = previous, text
-				}
-			case "image":
-				image := knowledgeImage{Alt: node.Attrs.Alt, Title: node.Attrs.Title}
-				if asset, ok := strings.CutPrefix(node.Attrs.Src, "/api/assets/"); ok && isKnowledgeImageAsset(asset) {
-					image.Asset = asset
-				}
-				sections := make([]string, 0, len(headings))
-				for _, h := range headings {
-					sections = append(sections, h.text)
-				}
-				image.context = strings.Join([]string{
-					source.Title, "文章配图、设计图或截图", strings.Join(sections, " / "),
-					knowledgeImageText(image.Title, 160), knowledgeImageText(image.Alt, 160), older, previous,
-				}, "\n")
-				article.Images = append(article.Images, image)
-			}
-			for _, child := range node.Content {
-				walk(child)
-			}
-		}
-		walk(doc)
-		articles = append(articles, article)
+		articles = append(articles, knowledgeItemImages(item))
 	}
 	return articles
+}
+
+func knowledgeItemImages(item Item) knowledgeImageArticle {
+	article := knowledgeImageArticle{id: item.ID, Title: firstNonEmpty(item.Title, "未命名文档"), URL: "/writing/articles/" + item.ID, Images: []knowledgeImage{}}
+	var doc knowledgeImageNode
+	if len(item.Content) != 0 && json.Unmarshal(item.Content, &doc) != nil {
+		return article
+	}
+	type heading struct {
+		level int
+		text  string
+	}
+	var headings []heading
+	var older, previous string
+	var walk func(knowledgeImageNode)
+	walk = func(node knowledgeImageNode) {
+		switch node.Type {
+		case "heading", "paragraph":
+			var contents strings.Builder
+			node.writeText(&contents)
+			text := knowledgeImageText(contents.String(), 300)
+			if node.Type == "heading" {
+				for len(headings) > 0 && headings[len(headings)-1].level >= node.Attrs.Level {
+					headings = headings[:len(headings)-1]
+				}
+				headings = append(headings, heading{node.Attrs.Level, text})
+			} else if text != "" {
+				older, previous = previous, text
+			}
+		case "image":
+			image := knowledgeImage{Alt: node.Attrs.Alt, Title: node.Attrs.Title}
+			if asset, ok := strings.CutPrefix(node.Attrs.Src, "/api/assets/"); ok && isKnowledgeImageAsset(asset) {
+				image.Asset = asset
+			}
+			sections := make([]string, 0, len(headings))
+			for _, h := range headings {
+				sections = append(sections, h.text)
+			}
+			image.context = strings.Join([]string{
+				article.Title, "文章配图、设计图或截图", strings.Join(sections, " / "),
+				knowledgeImageText(image.Title, 160), knowledgeImageText(image.Alt, 160), previous, older,
+			}, "\n")
+			article.Images = append(article.Images, image)
+		}
+		for _, child := range node.Content {
+			walk(child)
+		}
+	}
+	walk(doc)
+	return article
 }
 
 func (a *App) knowledgeImageAssets(articles []knowledgeImageArticle) map[string]string {

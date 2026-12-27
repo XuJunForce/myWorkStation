@@ -11,6 +11,7 @@ type VersionList = {entries: Version[]; hasMore: boolean; revision: number}
 type VersionDetail = {snapshot: DocumentSnapshot; previous: DocumentSnapshot | null}
 type Props = {
   schema: Schema
+  names?: Record<number,string>
   width: number
   loadList: (signal: AbortSignal, before?: number) => Promise<VersionList>
   loadVersion: (version: number, signal: AbortSignal) => Promise<VersionDetail>
@@ -46,7 +47,7 @@ function versionGroups(entries: Version[]) {
   return [...groups.entries()]
 }
 
-export function DocumentHistory({schema, width, loadList, loadVersion, onRestore, onClose}: Props) {
+export function DocumentHistory({schema, names, width, loadList, loadVersion, onRestore, onClose}: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const confirmation = useRef<HTMLDialogElement>(null)
   const preview = useRef<HTMLElement>(null)
@@ -194,6 +195,7 @@ export function DocumentHistory({schema, width, loadList, loadVersion, onRestore
             <summary><ChevronDown size={15}/>{group.label}</summary>
             {group.entries.map(item => <button type="button" key={item.version} className="version-history-entry" aria-current={item.version === selected ? 'true' : undefined} onClick={() => select(item.version)}>
               <span>{Number.isFinite(Date.parse(item.time)) ? <time dateTime={item.time}>{timeLabel.format(new Date(item.time))}</time> : `版本 ${item.version}`}{item.version === head && <small>当前</small>}</span>
+              {names?.[item.version] && <strong className="writing-version-name" title={names[item.version]}>{names[item.version]}</strong>}
               <small>{item.restoredFrom ? `恢复自版本 ${item.restoredFrom}` : item.changes?.join(' · ')}</small>
             </button>)}
           </details>)}

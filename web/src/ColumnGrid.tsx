@@ -6,7 +6,7 @@ import {closeHistory} from '@tiptap/pm/history'
 import {TextSelection,type Transaction} from '@tiptap/pm/state'
 import {Plus} from 'lucide-react'
 
-const gap=20,minGridWidth=578,minRatio=1/24,maxColumns=10
+const minRatio=1/24,maxColumns=10
 
 export function columnRatios(grid:PMNode){
  const widths=grid.children.map(column=>{
@@ -66,6 +66,9 @@ type Drag={index:number;pointer:number;start:number;width:number;original:PMNode
 export function ColumnGridView({node,editor,getPos}:NodeViewProps){
  const root=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null)
  const [wide,setWide]=useState(false),[editable,setEditable]=useState(editor.isEditable),[live,setLive]=useState<number[]|null>(null)
+ // Three text columns need about 200px each plus both gutters. Keep the
+ // stacking points in sync with the read-only presentation in surfaces.css.
+ const minGridWidth=node.childCount>=3?640:578
  const current=columnRatios(node),ratios=live??current
  const cancel=()=>{drag.current=null;setLive(null)}
  useLayoutEffect(()=>{
@@ -85,7 +88,7 @@ export function ColumnGridView({node,editor,getPos}:NodeViewProps){
   window.addEventListener('keydown',escape,true)
   window.addEventListener('blur',cancel)
   return()=>{observe.disconnect();mode.disconnect();window.removeEventListener('keydown',escape,true);window.removeEventListener('blur',cancel)}
- },[editor])
+ },[editor,minGridWidth])
 
  const apply=(values:number[],original=node)=>{
   const pos=getPos()
@@ -150,8 +153,8 @@ export function ColumnGridView({node,editor,getPos}:NodeViewProps){
     const last=index===ratios.length-1
     const middle=flow+ratio/2
     flow+=ratio
-    const left=last?'calc(100% + 6px)':`calc(${flow*100}% + ${(index+.5-(ratios.length-1)*flow)*gap}px)`
-    const labelLeft=`calc(${middle*100}% + ${(index-(ratios.length-1)*middle)*gap}px)`
+    const left=last?'calc(100% + 6px)':`calc(${flow*100}% + ${(index+.5-(ratios.length-1)*flow)} * var(--column-gap))`
+    const labelLeft=`calc(${middle*100}% + ${(index-(ratios.length-1)*middle)} * var(--column-gap))`
     return <Fragment key={index}>
      <div className="column-gap" style={{left}}>
       {!last&&<button type="button" role="separator" aria-orientation="vertical" aria-label={`调整第 ${index+1} 和 ${index+2} 栏宽度`} aria-valuenow={Math.round(ratio*100)} className="column-resize" onPointerDown={event=>down(event,index)} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}

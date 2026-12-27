@@ -107,7 +107,8 @@ for(const appearance of ['light','dark'])test(`list handles stay beside numberin
  await page.screenshot({path:testInfo.outputPath(`list-gutter-${appearance}.png`)})
  await handle.click();await expect(page.getByRole('menu',{name:'块更多操作',exact:true})).toBeVisible();await page.keyboard.press('Escape')
  await page.setViewportSize({width:500,height:900})
- await page.getByRole('button',{name:'切换侧栏',exact:true}).click()
+ const sidebarButton=page.getByRole('button',{name:'切换侧栏',exact:true})
+ await expect(sidebarButton).toHaveAttribute('aria-expanded','false')
  await body.getByText('可折叠父项',{exact:true}).hover();await expect(handle).toBeVisible();await expect(fold).toBeVisible()
  const compact=(await handle.boundingBox())!,compactFold=(await fold.boundingBox())!,pane=(await page.locator('.document-scroll').boundingBox())!
  expect(compact.x).toBeGreaterThanOrEqual(pane.x)
@@ -168,7 +169,8 @@ for(const appearance of ['light','dark'])test(`document blocks keep readable def
    return {samples,body:color(':scope > p'),quoted:rgb(),blue:color('[data-block-color=blue] p'),purple:color('[data-callout-text=purple] p')}
   })
   for(const sample of palette.samples)expect(sample.ratio,`${theme} ${appearance} ${sample.selector}`).toBeGreaterThanOrEqual(4.5)
-  expect(new Set(palette.quoted).size).toBe(1)
+  if(theme==='feishu'&&appearance==='light')expect(palette.quoted).toEqual([100,106,115])
+  else expect(new Set(palette.quoted).size).toBe(1)
   for(const sample of palette.samples.slice(1,4))expect(sample.foreground).toBe(palette.body)
   expect(palette.blue).not.toBe(palette.samples[0].foreground);expect(palette.purple).not.toBe(palette.body)
  }
@@ -200,7 +202,7 @@ for(const appearance of ['light','dark'])test(`cover and icon popovers use the $
  await page.keyboard.press('Enter')
  const panel=page.locator('.qm-cover-panel');await expect(panel).toBeVisible()
  const visible=await panel.evaluate(el=>{const r=el.getBoundingClientRect(),x=r.left+20,y=Math.min(innerHeight-10,r.bottom-20);return el.contains(document.elementFromPoint(x,y))});expect(visible).toBe(true)
- await expect(panel).toHaveCSS('background-color',appearance==='dark'?'rgb(32, 32, 30)':'rgb(255, 253, 250)')
+ await expect(panel).toHaveCSS('background-color',appearance==='dark'?'rgb(32, 32, 30)':'rgb(255, 255, 255)')
  await expect(page.locator('#cp-preset-0-0')).toHaveAttribute('aria-pressed','true')
  await expect.poll(()=>panel.locator('.qm-cp-grid').first().locator('img').evaluateAll(images=>images.every(img=>img instanceof HTMLImageElement&&img.naturalWidth>0))).toBe(true)
  await page.screenshot({path:testInfo.outputPath(`cover-${appearance}.png`)})
@@ -218,4 +220,29 @@ for(const appearance of ['light','dark'])test(`cover and icon popovers use the $
  expect(panelBox.x).toBeGreaterThanOrEqual(12)
  expect(panelBox.y+panelBox.height).toBeLessThanOrEqual(508)
  await expect(page.locator('#cp-preset-0-0')).toBeInViewport()
+})
+
+test('Feishu dark mode adapts imported highlights and borders without changing light mode', async ({page, request}) => {
+ const mark = {type:'sourceTextColor', attrs:{color:'green', highlight:'light-green'}}
+ const label = {type:'paragraph', content:[{type:'text', text:'现有问题', marks:[mark]}]}
+ const item = await (await request.post('/api/items', {data:{kind:'note', title:'深色排版', parent:'', content:{type:'doc', content:[
+  label,
+  {type:'blockquote', content:[{type:'paragraph', content:[{type:'text', text:'引用内容'}]}]},
+  {type:'callout', attrs:{calloutBg:'light-blue', calloutBorder:'#82a7fc'}, content:[label]},
+ ]}}})).json()
+ await page.addInitScript(() => localStorage.setItem('mws-preferences', JSON.stringify({appearance:'dark', theme:'feishu', motion:'low'})))
+ await page.goto('/writing/articles/'+item.id)
+ const body = page.getByRole('textbox', {name:'文档正文', exact:true})
+ const green = body.locator('[data-text-color=green]').first()
+ const callout = body.locator('.callout-block')
+ await expect(green).toHaveCSS('color', 'rgb(111, 208, 100)')
+ await expect(green).toHaveCSS('background-color', 'rgba(99, 207, 78, 0.24)')
+ await expect(body.locator('blockquote')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+ await expect(callout).toHaveCSS('background-color', 'rgb(47, 61, 90)')
+ await expect(callout).toHaveCSS('border-left-color', 'rgb(45, 83, 164)')
+ await page.evaluate(() => document.documentElement.dataset.theme = 'light')
+ await expect(green).toHaveCSS('color', 'rgb(46, 161, 33)')
+ await expect(green).toHaveCSS('background-color', 'rgba(183, 237, 177, 0.8)')
+ await expect(callout).toHaveCSS('border-left-color', 'rgb(130, 167, 252)')
+ await expect(callout).toHaveAttribute('data-callout-border', '#82a7fc')
 })

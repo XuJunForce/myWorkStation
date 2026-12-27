@@ -14,23 +14,30 @@ import (
 )
 
 type HumanMember struct {
-	AvatarStyle string `json:"avatarStyle,omitempty"`
-	AvatarURL   string `json:"avatarUrl,omitempty"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Handle      string `json:"handle"`
-	Email       string `json:"email,omitempty"`
-	Description string `json:"description"`
-	Color       string `json:"color"`
-	Role        string `json:"role"`
-	Created     string `json:"created"`
+	Scope         string `json:"scope,omitempty"`
+	Removed       bool   `json:"removed,omitempty"`
+	AcceptedTerms string `json:"acceptedTerms,omitempty"`
+	AvatarStyle   string `json:"avatarStyle,omitempty"`
+	AvatarURL     string `json:"avatarUrl,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Handle        string `json:"handle"`
+	Email         string `json:"email,omitempty"`
+	Description   string `json:"description"`
+	Color         string `json:"color"`
+	Role          string `json:"role"`
+	Created       string `json:"created"`
 }
 type MemberInvitation struct {
-	ID      string `json:"id"`
-	Email   string `json:"email"`
-	Token   string `json:"token"`
-	Status  string `json:"status"`
-	Created string `json:"created"`
+	Expires   string `json:"expires,omitempty"`
+	Channel   string `json:"channel,omitempty"`
+	Server    bool   `json:"server,omitempty"`
+	Delivered string `json:"delivered,omitempty"`
+	ID        string `json:"id"`
+	Email     string `json:"email"`
+	Token     string `json:"token"`
+	Status    string `json:"status"`
+	Created   string `json:"created"`
 }
 type MemberInviteLink struct {
 	Token   string `json:"token"`
@@ -76,8 +83,8 @@ func (a *App) membersUpdateHuman(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if in.Role != nil {
-			if m.Role == "Owner" {
-				fail(w, 409, "不能更改所有者角色")
+			if m.Role == "Owner" || m.Removed || m.Scope != "" {
+				fail(w, 409, "不能直接更改此成员的角色")
 				return
 			}
 			if *in.Role != "Admin" && *in.Role != "Member" {
@@ -115,8 +122,13 @@ func (a *App) membersUpdateHuman(w http.ResponseWriter, r *http.Request) {
 	fail(w, 404, "成员不存在")
 }
 func (a *App) membersInvite(w http.ResponseWriter, r *http.Request) {
+	a.inviteMembers(w, r, false)
+}
+func (a *App) inviteMembers(w http.ResponseWriter, r *http.Request, portal bool) {
 	var in struct {
-		Emails []string `json:"emails"`
+		Emails  []string `json:"emails"`
+		Channel string   `json:"channel"`
+		Server  bool     `json:"server"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -142,29 +154,50 @@ func (a *App) membersInvite(w http.ResponseWriter, r *http.Request) {
 	h := a.agents
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if portal && !h.portalAdmin(r) {
+		fail(w, 403, "需要工作区管理员权限")
+		return
+	}
 	finish := h.beginMutationLocked(w)
 	if finish == nil {
 		return
 	}
 	defer finish()
+	lifetime := 7 * 24 * time.Hour
+	if in.Channel != "" {
+		ci := h.channelIdx(in.Channel)
+		if ci < 0 || h.ws.Channels[ci].IsDM || h.ws.Channels[ci].Archived || in.Channel == "general" || in.Channel == "inbox" {
+			fail(w, 400, "请选择一个普通频道")
+			return
+		}
+		h.ws.Channels[ci].Visibility = "private"
+		lifetime = 14 * 24 * time.Hour
+	} else if in.Server {
+		fail(w, 400, "连接服务器必须限定频道")
+		return
+	}
 	for _, email := range emails {
 		for _, m := range h.ws.Humans {
-			if strings.EqualFold(m.Email, email) {
+			if !m.Removed && strings.EqualFold(m.Email, email) && (!in.Server || m.Role == "Server" && m.Scope == in.Channel) {
 				fail(w, 409, "该邮箱已是成员")
 				return
 			}
 		}
 		for _, inv := range h.ws.Invitations {
-			if inv.Email == email && inv.Status == "pending" {
+			if inv.Email == email && inv.pending() && (inv.Channel == in.Channel || (!in.Server && !inv.Server)) {
 				fail(w, 409, "该邮箱已有待处理邀请")
 				return
 			}
 		}
 	}
 	for _, email := range emails {
-		h.ws.Invitations = append(h.ws.Invitations, MemberInvitation{ID: id(), Email: email, Token: memberToken(), Status: "pending", Created: now()})
+		h.ws.Invitations = append(h.ws.Invitations, MemberInvitation{ID: id(), Channel: in.Channel, Server: in.Server, Expires: time.Now().UTC().Add(lifetime).Format(time.RFC3339), Email: email, Token: memberToken(), Status: "pending", Created: now()})
 	}
 	if !h.persistRequestLocked(w) {
+		return
+	}
+	if portal {
+		reply(w, 201, map[string]any{"created": h.ws.Invitations[len(h.ws.Invitations)-len(emails):]})
 		return
 	}
 	out := h.snapshotLocked(r)
@@ -172,9 +205,16 @@ func (a *App) membersInvite(w http.ResponseWriter, r *http.Request) {
 	reply(w, 201, out)
 }
 func (a *App) membersRevokeInvitation(w http.ResponseWriter, r *http.Request) {
+	a.revokeMemberInvitation(w, r, false)
+}
+func (a *App) revokeMemberInvitation(w http.ResponseWriter, r *http.Request, portal bool) {
 	h := a.agents
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if portal && !h.portalAdmin(r) {
+		fail(w, 403, "需要工作区管理员权限")
+		return
+	}
 	finish := h.beginMutationLocked(w)
 	if finish == nil {
 		return
@@ -184,6 +224,10 @@ func (a *App) membersRevokeInvitation(w http.ResponseWriter, r *http.Request) {
 		if h.ws.Invitations[i].ID == r.PathValue("id") {
 			h.ws.Invitations[i].Status = "revoked"
 			if !h.persistRequestLocked(w) {
+				return
+			}
+			if portal {
+				reply(w, 200, map[string]bool{"revoked": true})
 				return
 			}
 			reply(w, 200, h.snapshotLocked(r))
@@ -237,76 +281,7 @@ func (a *App) membersRevokeLink(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, h.snapshotLocked(r))
 }
-func (a *App) membersJoin(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name  string `json:"name"`
-		Email string `json:"email"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	if strings.TrimSpace(in.Name) == "" {
-		fail(w, 400, "请输入名称")
-		return
-	}
-	h := a.agents
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	finish := h.beginMutationLocked(w)
-	if finish == nil {
-		return
-	}
-	defer finish()
-	token := r.PathValue("token")
-	valid := false
-	invIndex := -1
-	if l := h.ws.InviteLink; l != nil && l.Token == token {
-		valid = l.MaxUses == 0 || l.Uses < l.MaxUses
-		if l.Expires != "" {
-			end, e := time.Parse(time.RFC3339, l.Expires)
-			valid = valid && e == nil && time.Now().Before(end)
-		}
-	}
-	for i, inv := range h.ws.Invitations {
-		if inv.Token == token && inv.Status == "pending" {
-			if !strings.EqualFold(strings.TrimSpace(in.Email), inv.Email) {
-				fail(w, 400, "邮箱与邀请不匹配")
-				return
-			}
-			valid = true
-			invIndex = i
-		}
-	}
-	if !valid {
-		fail(w, 410, "邀请已失效、过期或达到使用次数")
-		return
-	}
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email != "" {
-		ad, e := mail.ParseAddress(email)
-		if e != nil || ad.Address != email {
-			fail(w, 400, "邮箱无效")
-			return
-		}
-		for _, m := range h.ws.Humans {
-			if strings.EqualFold(m.Email, email) {
-				fail(w, 409, "已加入此工作区")
-				return
-			}
-		}
-	}
-	m := HumanMember{ID: id(), Name: clip(strings.TrimSpace(in.Name), 40), Handle: clip(strings.TrimSpace(in.Name), 40), Email: email, Role: "Member", Color: "#0198a7", Created: now()}
-	h.ws.Humans = append(h.ws.Humans, m)
-	if invIndex >= 0 {
-		h.ws.Invitations[invIndex].Status = "accepted"
-	} else {
-		h.ws.InviteLink.Uses++
-	}
-	if !h.persistRequestLocked(w) {
-		return
-	}
-	reply(w, 201, map[string]any{"member": m})
-}
+func (a *App) membersJoin(w http.ResponseWriter, r *http.Request) { a.acceptInvite(w, r, false) }
 
 // External credentials are stored outside workspace snapshots, as SHA-256 hashes.
 func (h *AgentHub) externalKeys() map[string]string {
@@ -350,7 +325,7 @@ func (a *App) membersCreateExternal(w http.ResponseWriter, r *http.Request) {
 	}
 	ag := Agent{ID: aid, Name: clip(strings.TrimSpace(in.Name), 40), Handle: aid, Color: "#f99ac7", Runtime: "external", Model: "External agent", Specialty: clip(in.Description, 3000), Enabled: true, Status: "idle", Role: "Member", Creator: "user", Created: now(), Memory: []AgentMemory{}, Notes: map[string]string{}}
 	h.ws.Agents = append(h.ws.Agents, ag)
-	if ci := h.channelIdx("general"); ci >= 0 {
+	if ci := h.channelIdx("general"); ci >= 0 && h.ws.Channels[ci].Visibility != "private" {
 		h.ws.Channels[ci].Members = append(h.ws.Channels[ci].Members, aid)
 	}
 	if !h.persistRequestLocked(w) {
@@ -427,9 +402,20 @@ func (a *App) membersExternalEvents(w http.ResponseWriter, r *http.Request) {
 	ag.LastActive = now()
 	messages := []AgentMessage{}
 	after := r.URL.Query().Get("after")
-	for _, m := range h.ws.Messages {
-		if m.Created > after && h.externalCanRead(ag.ID, m.Channel) {
-			messages = append(messages, m)
+	index := h.historyLocked()
+	for i := range h.ws.Messages {
+		m := &h.ws.Messages[i]
+		if m.Created > after && !h.externalCanRead(ag.ID, m.Channel) && h.isOneTimeLocked(ag.ID, m.ID) && h.receivesMessageLocked(ag.ID, *m) {
+			h.markReadLocked(m.ID, ag.ID)
+			messages = append(messages, AgentMessage{ID: m.ID, Channel: m.Channel, Created: m.Created, Author: m.Author, Kind: m.Kind, Content: m.Content, NotifyOnce: []string{ag.ID}})
+			continue
+		}
+		if m.Created > after && h.externalCanRead(ag.ID, m.Channel) && h.subscribedToMessageLocked(ag.ID, *m, index) {
+			if h.needsReceiptLocked(m, ag.ID) {
+				m.Readers = append(m.Readers, ag.ID)
+				h.historyRevision++
+			}
+			messages = append(messages, *m)
 		}
 	}
 	if !h.persistRequestLocked(w) {
@@ -470,12 +456,16 @@ func (a *App) membersExternalMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Thread != "" {
 		m := h.message(in.Thread)
-		if m == nil || m.Channel != in.Channel {
+		if m == nil || m.Channel != in.Channel || m.Thread != "" || m.Recalled != "" {
 			fail(w, 400, "话题不存在")
 			return
 		}
 	}
-	msg := h.addMessageLocked(AgentMessage{Channel: in.Channel, Thread: in.Thread, Author: aid, Content: in.Content, Kind: "message"})
+	if h.ensureDMChannelLocked(in.Channel) < 0 {
+		fail(w, 404, "对话不存在")
+		return
+	}
+	msg := h.addMessageLocked(AgentMessage{Channel: in.Channel, Thread: in.Thread, Author: aid, Content: in.Content, Kind: "message", Mentions: h.parseMentions(in.Content), Timeline: in.Thread == ""})
 	h.ws.Agents[i].LastActive = now()
 	if !h.persistRequestLocked(w) {
 		return
@@ -491,7 +481,7 @@ func canonicalMemberRuntime(value string) string {
 		return "claude"
 	case "codex cli", "codex":
 		return "codex"
-	case "deepseek api", "deepseek":
+	case "deepseek harness", "deepseek api", "deepseek":
 		return "deepseek"
 	case "doubao cli", "doubao":
 		return "doubao"
@@ -504,78 +494,4 @@ func canonicalMemberRuntime(value string) string {
 
 func validMemberAvatarURL(value string) bool {
 	return value == "" || (strings.HasPrefix(value, "/api/assets/") && !strings.Contains(value, "..") && !strings.ContainsAny(value, "?#\\") && (strings.HasSuffix(value, ".png") || strings.HasSuffix(value, ".jpg") || strings.HasSuffix(value, ".webp") || strings.HasSuffix(value, ".gif")))
-}
-
-type MemberSkill struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Group       string `json:"group"`
-	Content     string `json:"content"`
-}
-
-func (a *App) membersSkills(w http.ResponseWriter, r *http.Request) {
-	h := a.agents
-	h.mu.Lock()
-	i := h.agentIdx(r.PathValue("id"))
-	h.mu.Unlock()
-	if i < 0 {
-		fail(w, 404, "Agent 不存在")
-		return
-	}
-	home, _ := os.UserHomeDir()
-	roots := []string{filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".codex", "skills"), filepath.Join(home, ".claude", "skills")}
-	skills := []MemberSkill{}
-	seen := map[string]bool{}
-	for _, root := range roots {
-		dirs, _ := os.ReadDir(root)
-		paths := []string{}
-		for _, d := range dirs {
-			path := filepath.Join(root, d.Name())
-			if d.Name() == ".system" {
-				subs, _ := os.ReadDir(path)
-				for _, sub := range subs {
-					paths = append(paths, filepath.Join(path, sub.Name()))
-				}
-			} else {
-				paths = append(paths, path)
-			}
-		}
-		for _, path := range paths {
-			real, e := filepath.EvalSymlinks(filepath.Join(path, "SKILL.md"))
-			if e != nil || seen[real] {
-				continue
-			}
-			seen[real] = true
-			info, e := os.Stat(real)
-			if e != nil || info.Size() > 128*1024 {
-				continue
-			}
-			raw, e := os.ReadFile(real)
-			if e != nil {
-				continue
-			}
-			text := string(raw)
-			name := filepath.Base(path)
-			description := ""
-			lines := strings.Split(text, "\n")
-			if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
-				for _, line := range lines[1:] {
-					if strings.TrimSpace(line) == "---" {
-						break
-					}
-					if strings.HasPrefix(line, "name:") {
-						name = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "name:")), "\"'")
-					}
-					if strings.HasPrefix(line, "description:") {
-						description = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "description:")), "\"'")
-					}
-				}
-			}
-			skills = append(skills, MemberSkill{Name: name, Description: description, Group: filepath.Dir(path), Content: text})
-			if len(skills) >= 200 {
-				break
-			}
-		}
-	}
-	reply(w, 200, map[string]any{"skills": skills})
 }

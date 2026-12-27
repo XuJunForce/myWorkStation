@@ -1,3 +1,4 @@
+import {WorkbenchButton} from './Workbench'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -112,7 +113,7 @@ export function MetricExplorer({ board, sidebar, onToggleSidebar, onBack, onRefr
   const [live, setLive] = useState(true)
   const [zoomStack, setZoomStack] = useState<Pick<ExplorerState, 'range' | 'from' | 'to'>[]>([])
   const [refreshing, setRefreshing] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(true)
+  const [pickerOpen, setPickerOpen] = useState(() => !matchMedia('(max-width: 600px)').matches)
   const [reloadTick, setReloadTick] = useState(0)
 
   const byId = useMemo(() => Object.fromEntries(widgets.map(w => [w.id, w])), [widgets])
@@ -291,6 +292,7 @@ export function MetricExplorer({ board, sidebar, onToggleSidebar, onBack, onRefr
     <div className="monitor-page mx-page" data-testid="metric-explorer">
       <header className="monitor-header">
         <div className="monitor-header-left">
+          <WorkbenchButton />
           <button type="button" className="widget-icon-btn" aria-label="切换侧栏" title="切换侧栏" onClick={onToggleSidebar}>
             {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
           </button>

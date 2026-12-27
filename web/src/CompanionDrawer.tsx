@@ -49,8 +49,8 @@ export const DEFAULT_AGENTS: AgentMember[] = [
     id: 'deepseek',
     name: 'DeepSeek Harness',
     handle: '@deepseek',
-    adapter: 'Direct API Harness',
-    command: 'deepseek-reasoner / chat',
+    adapter: 'DeepSeek Harness',
+    command: 'dsh headless --permission-mode read-only',
     specialty: '深度推理、架构评审与系统指标诊断',
     status: 'ready'
   },

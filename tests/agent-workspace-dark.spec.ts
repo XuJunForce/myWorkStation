@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 test('test thread preview and mention in dark mode', async ({ page }) => {
   await page.addInitScript(() => {
@@ -7,7 +10,7 @@ test('test thread preview and mention in dark mode', async ({ page }) => {
   })
 
   await page.goto('/')
-  await page.getByRole('tablist', { name: '工作台能力切换', exact: true }).getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await expect(page.locator('.raft-shell')).toBeVisible()
 
   // Select # all channel
@@ -110,7 +113,7 @@ test('create channel modal is readable in dark mode', async ({ page }) => {
   })
 
   await page.goto('/')
-  await page.getByRole('tablist', { name: '工作台能力切换', exact: true }).getByRole('tab', { name: '多 Agent', exact: true }).click()
+  await page.getByRole('link', { name: '多 Agent', exact: true }).click()
   await page.getByRole('button', { name: '新建频道', exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: '创建频道', exact: true })

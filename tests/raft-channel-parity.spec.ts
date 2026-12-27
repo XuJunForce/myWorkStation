@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 test('1:1 Raft Channel Header, Subtabs, Details Panel & Composer Parity', async ({ page }) => {
   await page.goto('/agents')

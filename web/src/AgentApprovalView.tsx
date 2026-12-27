@@ -32,8 +32,9 @@ export function ApprovalView({
       <div className="aw-list">
         {pending.length === 0 && <div className="aw-empty-inline">当前没有待人工审批的任务。</div>}
         {pending.map(t => {
-          const a = byId.get(t.assignee)
-          const last = [...messages].reverse().find(m => m.thread === t.thread && m.author === t.assignee && m.kind === 'message')
+          const submitter=t.approval?.requester || t.assignee
+          const a = byId.get(submitter)
+          const last = [...messages].reverse().find(m => m.thread === t.thread && m.author === submitter && (!m.taskId || m.taskId===t.id) && m.kind === 'message')
           return (
             <div key={t.id} className="aw-card">
               <div className="aw-card-top">
@@ -66,7 +67,7 @@ export function ApprovalView({
                   驳回重做
                 </button>
                 <button type="button" onClick={() => onOpen(t)}>
-                  打开线程
+                  {t.separate ? "打开任务讨论" : "打开线程"}
                 </button>
               </div>
             </div>

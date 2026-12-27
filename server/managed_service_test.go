@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +17,16 @@ func TestManagedServiceHelper(t *testing.T) {
 	mode := os.Getenv("MWS_TEST_SERVICE_HELPER")
 	if mode == "" {
 		return
+	}
+	if mode == "bot-crash" || mode == "bot-cancel" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer cancel()
+		h := AgentHub{botMode: true}
+		_, _ = h.runCLIIn(ctx, os.TempDir(), "sh", "-c", `sleep 60 & echo "$!" > "$MWS_TEST_SERVICE_PID"; wait`)
+		if ctx.Err() == nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
 	}
 	if mode == "watchdog" {
 		os.Exit(runManagedService([]string{"sh", "-c", `sleep 60 & echo "$!" > "$MWS_TEST_SERVICE_PID"; wait`}))
@@ -30,7 +42,7 @@ func TestManagedServiceHelper(t *testing.T) {
 }
 
 func TestManagedServiceCleansChildren(t *testing.T) {
-	for _, mode := range []string{"watchdog", "parent"} {
+	for _, mode := range []string{"watchdog", "parent", "bot-cancel", "bot-crash"} {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "child.pid")
 			executable, _ := os.Executable()
@@ -54,7 +66,7 @@ func TestManagedServiceCleansChildren(t *testing.T) {
 				t.Fatal("managed child did not start")
 			}
 			defer func() { p, _ := os.FindProcess(pid); _ = p.Kill() }()
-			if mode == "parent" {
+			if mode == "parent" || mode == "bot-crash" {
 				_ = parent.Process.Kill()
 			} else {
 				_ = parent.Process.Signal(os.Interrupt)

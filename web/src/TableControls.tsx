@@ -8,7 +8,7 @@ import {closeHistory} from '@tiptap/pm/history'
 import {DOMSerializer} from '@tiptap/pm/model'
 import {markdownFromHTML} from './formats'
 import {AlignLeft,AlignCenter,AlignRight,AlignVerticalJustifyStart,AlignVerticalJustifyCenter,AlignVerticalJustifyEnd,Merge,Split,Palette,Type,ChevronDown,Bold,Italic,Strikethrough,Underline,Code,Trash2,Plus,Grip,Copy,Scissors,Columns3,Rows3,Check,ArrowDownToLine,IndentIncrease,IndentDecrease,ChevronRight} from 'lucide-react'
-import {cellColors,colorLabel,colorSelectedText,distributeTable,insertTableLine,setTableCellAttribute,tableAtSelection,tableCells} from './SourceTable'
+import {backgroundVar,cellColors,colorLabel,colorSelectedText,distributeTable,insertTableLine,setTableCellAttribute,tableAtSelection,tableCells} from './SourceTable'
 import {moveTableLines,tableBoundaryOpen} from './tableMovement'
 import './tableControls.css'
 import {requestAddBelow,dismissInsertPanel} from './SlashMenu'
@@ -137,7 +137,7 @@ export function TableControls({editor}:{editor:Editor}){
  const divider=<span className="table-tool-separator"/>
  const align=first?.attrs.align||'left',valign=first?.attrs.valign||null
  const split=()=>{if(!range)return;barKind.current=null;editor.commands.splitCell();const t=tableAtSelection(editor);if(t){const a=t.start+t.map.map[range.top*t.map.width+range.left],b=t.start+t.map.map[(range.bottom-1)*t.map.width+range.right-1];editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc,a,b)))}}
- const paletteStyle=(name:string|null,kind='background'):CSSProperties=>{if(!name)return {};const variable=kind==='background'?'--table-swatch-'+name:`--${kind}-${name}`;return {background:getComputedStyle(editor.view.dom).getPropertyValue(variable).trim()||undefined}}
+ const paletteStyle=(name:string|null,kind='background'):CSSProperties=>{if(!name)return {};const variable=kind==='background'?backgroundVar(name):`--${kind}-${name}`;return {background:getComputedStyle(editor.view.dom).getPropertyValue(variable).trim()||undefined}}
  const swatches=(kind:'bg'|'highlight'|'color')=><div className="table-color-grid">{(kind==='color'?[null,...hues]:cellColors).map(name=><button key={name||'none'} aria-label={(kind==='bg'?'单元格背景 ':kind==='color'?'文字颜色 ':'文字背景 ')+colorLabel(name)} title={colorLabel(name)} className={(name?'':'none ')+(kind==='bg'&&first?.attrs.bg===name?'picked':'')} style={paletteStyle(name,kind==='bg'?'background':kind==='color'?'color':'highlight')} onMouseDown={e=>{e.preventDefault();run(()=>kind==='bg'?setTableCellAttribute(editor,'bg',name):colorSelectedText(editor,kind==='color'?'color':'highlight',name))}}>{kind==='bg'&&first?.attrs.bg===name&&<Check size={12}/>}</button>)}</div>
  const barDown=(e:React.PointerEvent,cols:boolean,index:number)=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();setDrop(null);const kind=cols?'cols':'rows',a=range?(cols?range.left:range.top):0,b=range?(cols?range.right:range.bottom)-1:0;if(!e.shiftKey&&selection&&barKind.current===kind&&range&&index>=a&&index<=b){barDrag.current={mode:'move',geo,cols,a,b,line:index,from:[e.clientX,e.clientY],at:[e.clientX,e.clientY],started:false,drop:null};return}const anchor=e.shiftKey&&range&&barKind.current===kind?a:index;barKind.current=kind;selectBar(geo,cols,anchor,index);barDrag.current={mode:'select',geo,cols,anchor}}
  const blockMenu=drop==='block'

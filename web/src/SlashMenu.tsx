@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/react'
-import { Type, Heading1, Heading2, Heading3, Heading4, Heading5, ListOrdered, List, Braces, Quote, PanelTop, SeparatorHorizontal, Link, SquareCheck, Image, Paperclip, Table2, Columns2, ChevronRight, Sigma, Timer } from 'lucide-react'
+import { Type, Heading1, Heading2, Heading3, Heading4, Heading5, ListOrdered, List, Braces, Quote, PanelTop, SeparatorHorizontal, Link, SquareCheck, Image, Paperclip, Table2, Columns2, ChevronRight, Sigma, Timer, Presentation } from 'lucide-react'
 import {closeHistory} from '@tiptap/pm/history'
 import {InsertSizePicker} from './InsertSizePicker'
 import './insertMenu.css'
 import {lastCodeLanguage} from './codePreferences'
 import {openEquation} from './Equation'
+import {openBoard} from './whiteboard/extension'
 import {prepareCountdown} from './CountdownBlock'
 import {newCalloutAttrs} from './calloutStyle'
 
@@ -30,6 +31,7 @@ const common:Command[]=[
  {id:'file',label:'视频或文件',icon:Paperclip,group:'常用',keywords:['视频','文件','附件','shipin','wenjian','fujian','file','video','attachment'],color:'#1295ca'},
  {id:'table',label:'表格',icon:Table2,group:'常用',keywords:['table','biaoge','bg'],color:'#20aa99'},
  {id:'columns',label:'分栏',icon:Columns2,group:'常用',keywords:['column','fenlan','fl','grid','buju'],color:'#6966f4'},
+ {id:'whiteboard',label:'画板',icon:Presentation,group:'常用',keywords:['huaban','hb','board','whiteboard','白板','流程图','思维导图','画布'],color:'#3370ff'},
  {id:'callout',label:'高亮块',icon:PanelTop,group:'常用',keywords:['callout','gaoliangkuai','glk','highlight'],color:'#ef8c25'},
  {id:'formula',label:'公式',icon:Sigma,group:'常用',keywords:['gongshi','gs','latex','formula','equation','math']},
 ]
@@ -82,6 +84,11 @@ export function SlashMenu({editor,onImage,onFile,onLink,registerKey}:Props){
   if(!editor||!popup)return
   if(!editor.isEditable)return
   const range={from:popup.from,to:popup.to},after=popup.after;close()
+  if(command.id==='whiteboard'&&after){
+   // Wait for the first edit before inserting anything below the current block.
+   openBoard(editor,{insertAt:range.from})
+   return
+  }
   if(after)editor.view.dispatch(closeHistory(editor.state.tr))
   const chain=after?(popup.empty?editor.chain().focus().setTextSelection(range.from):editor.chain().focus().insertContentAt(range.from,{type:'paragraph'}).setTextSelection(range.from+1)):editor.chain().focus().deleteRange(range)
   switch(command.id){
@@ -94,6 +101,7 @@ export function SlashMenu({editor,onImage,onFile,onLink,registerKey}:Props){
    case 'divider':chain.setHorizontalRule().run();break
    case 'task':chain.toggleTaskList().run();break
    case 'table':chain.createParagraphNear().insertTable({rows:dimensions?.[0]||3,cols:dimensions?.[1]||3}).run();break
+   case 'whiteboard':chain.run();openBoard(editor);break
    case 'columns':chain.insertContent({type:'columns',content:Array.from({length:dimensions?.[1]||2},()=>({type:'column',content:[{type:'paragraph'}]}))}).run();break
    case 'callout':case 'callout-basic':chain.wrapIn('callout',newCalloutAttrs()).run();break
    case 'image':chain.run();onImage();break
@@ -118,7 +126,11 @@ export function SlashMenu({editor,onImage,onFile,onLink,registerKey}:Props){
   })
   return()=>registerKey(null)
  })
- useEffect(()=>{panel.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'})},[selected,popup?.query])
+ useEffect(()=>{
+  const row=panel.current?.querySelector('[aria-selected="true"]')
+  // Scrolling a hovered item would immediately dismiss its size picker.
+  if(row&&!row.matches(':hover'))row.scrollIntoView({block:'nearest'})
+ },[selected,popup?.query])
  if(!popup)return null
  const button=(x:Command,index:number,grid=false)=>{const Icon=x.icon;return <button key={x.id} id={'slash-'+x.id} role="option" aria-label={x.label} aria-selected={selected===index} title={x.label} className={`${grid?'slash-icon':'slash-row'} ${selected===index?'active':''}`} onMouseDown={event=>{event.preventDefault();if(!popup.after||!['table','columns'].includes(x.id))run(x)}} onMouseMove={event=>{setSelected(index);if(popup.after&&(x.id==='table'||x.id==='columns'))setSize({kind:x.id,anchor:event.currentTarget.getBoundingClientRect()});else setSize(null)}}><Icon size={grid?22:20}/>{!grid&&<span>{x.label}</span>}{!grid&&popup.after&&['table','columns'].includes(x.id)&&<ChevronRight size={14}/>} {!grid&&x.color&&<style>{`#slash-${x.id}>svg{color:${x.color}}`}</style>}</button>}
  return createPortal(<><div ref={panel} className={'slash-menu source-insert-menu '+(popup.after?'add-below-menu':'')} role="listbox" aria-label="插入内容" aria-activedescendant={options[selected]?'slash-'+options[selected].id:undefined} style={{left:popup.left,top:popup.top,maxHeight:popup.maxHeight}} onMouseDown={e=>e.preventDefault()}>

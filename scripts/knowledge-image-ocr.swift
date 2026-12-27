@@ -19,13 +19,13 @@ func recognize(_ path: String) -> String {
     do {
         try VNImageRequestHandler(cgImage: image).perform([request])
         let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-        return String(lines.joined(separator: " ").prefix(260))
+        return String(lines.joined(separator: " ").prefix(1200))
     } catch {
         return ""
     }
 }
 
 for path in CommandLine.arguments.dropFirst() {
-    let encoded = try JSONEncoder().encode(recognize(path))
+    let encoded = try autoreleasepool { try JSONEncoder().encode(recognize(path)) }
     FileHandle.standardOutput.write(encoded + Data([0x0a]))
 }

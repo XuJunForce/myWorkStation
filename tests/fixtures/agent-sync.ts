@@ -36,6 +36,13 @@ export function fulfillAgentSync(route: Route, snapshot: { workspace: Workspace;
     : mode === 'saved'
       ? workspace.messages.filter(m => m.saved)
       : undefined
+  const activity = mode === 'activity' ? workspace.channels.flatMap((ch: any) => {
+    const latest: any = activityMessages?.findLast(m => m.channel === ch.id && !m.thread)
+    return latest ? [{
+      kind: ch.isDm ? 'dm' : 'channel', channel: ch.id, title: ch.name,
+      message: latest.id, author: latest.author, snippet: latest.content, created: latest.created
+    }] : []
+  }) : undefined
   const values = {
     workspace,
     agents: workspace.agents,
@@ -49,7 +56,7 @@ export function fulfillAgentSync(route: Route, snapshot: { workspace: Workspace;
     thread: thread ? { root: roots.find(m => m.id === thread), count: replies.length, page: { messages: replies } } : {},
     traces: workspace.traces,
     jobs: workspace.messages,
-    ...(activityMessages ? { messages: activityMessages } : {})
+    ...(activity ? { activity } : activityMessages ? { messages: activityMessages } : {})
   }
   return route.fulfill({ json: Object.fromEntries(Object.entries(values).map(([name, data]) => [name, { key: name, data }])) })
 }

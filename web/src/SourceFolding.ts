@@ -5,7 +5,7 @@ import {closeHistory} from '@tiptap/pm/history'
 import {Decoration,DecorationSet} from '@tiptap/pm/view'
 import {readSourceBlocks,sourceBlockIndex,sourceVisibility,sourceFoldEnd,type SourceBlock} from './blockMovement'
 export const foldMutation='source-fold-mutation'
-const foldKey=new PluginKey<Map<string,boolean>>('sourceFoldState'),types=['paragraph','heading','listItem','taskItem']
+const foldKey=new PluginKey<Map<string,boolean>>('sourceFoldState'),types=['paragraph','heading','listItem','taskItem','whiteboard']
 export function sourceCanFold(block:SourceBlock,chain:SourceBlock[]){if(chain.some(b=>b.kind==='callout'))return false;return block.kind==='heading'||block.kind==='paragraph'&&block.children.length>0||['bulletList','orderedList','taskList'].includes(block.kind)&&(block.children.length>0||!!block.folded)}
 export function foldOnlyChange(a:PMNode,b:PMNode):boolean{if(a.type!==b.type||a.text!==b.text||a.childCount!==b.childCount||a.marks.length!==b.marks.length||a.marks.some((mark,i)=>!mark.eq(b.marks[i])))return false;const strip=(node:PMNode)=>Object.fromEntries(Object.entries(node.attrs).filter(([key])=>!['folded','blockUid'].includes(key)));if(JSON.stringify(strip(a))!==JSON.stringify(strip(b)))return false;for(let i=0;i<a.childCount;i++)if(!foldOnlyChange(a.child(i),b.child(i)))return false;return true}
 const owner=(b:SourceBlock)=>({node:b.list?.item||b.node,pos:b.list?b.id:b.head})

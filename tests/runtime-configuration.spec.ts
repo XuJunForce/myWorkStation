@@ -70,3 +70,35 @@ test('Runtime selectors remain keyboard accessible and unclipped in a small view
  await expect(modal.getByRole('button',{name:'创建',exact:true})).toBeInViewport();await page.screenshot({path:'work/runtime-config-small.png'})
  await modal.getByRole('button',{name:'取消',exact:true}).click()
 })
+
+test('Delayed model defaults preserve provider credentials and explicit reasoning settings',async({page})=>{
+ let release!:()=>void
+ const waitForInput=new Promise<void>(resolve=>{release=resolve})
+ await page.route('**/api/agents/runtime-models/claude',async route=>{
+  await waitForInput
+  await route.fulfill({json:{runtime:'claude',source:'suggestions',defaultModel:'opus',fastMode:true,
+   reasoningEfforts:['low','high','xhigh'],models:[{id:'opus',label:'Claude Opus',defaultReasoningEffort:'low'}]}})
+ })
+ await page.goto('/agents/members')
+ await page.getByRole('button',{name:'创建 Agent',exact:true}).click()
+ const modal=page.getByRole('dialog',{name:'创建 Agent',exact:true})
+ const refresh=modal.getByRole('button',{name:'刷新模型列表',exact:true})
+ const credential=modal.getByLabel('提供方凭据',{exact:true})
+ const effort=modal.getByRole('combobox',{name:'推理强度',exact:true})
+ const fast=modal.getByRole('checkbox',{name:'快速模式',exact:true})
+ try {
+  await expect(refresh).toBeDisabled()
+  await modal.getByRole('combobox',{name:'提供方',exact:true}).selectOption('custom')
+  await modal.getByRole('combobox',{name:'认证方式',exact:true}).selectOption('token')
+  await credential.fill('test-credential')
+  await effort.click()
+  await modal.getByRole('option',{name:/^XHigh/}).click()
+  await fast.check()
+ } finally {release()}
+ await expect(refresh).toBeEnabled()
+ await expect(modal.getByRole('combobox',{name:'模型',exact:true})).toHaveText('Claude Opus')
+ await expect(credential).toHaveValue('test-credential')
+ await expect(effort).toHaveText('XHigh')
+ await expect(fast).toBeChecked()
+ await modal.getByRole('button',{name:'取消',exact:true}).click()
+})

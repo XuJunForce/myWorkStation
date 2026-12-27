@@ -6,7 +6,7 @@ for tool in git node npm pnpm uv; do
   command -v "$tool" >/dev/null || { echo "请先安装 $tool，详见 README.md" >&2; exit 1; }
 done
 if ! command -v go >/dev/null && [ ! -x .tools/go/bin/go ]; then
-  echo '请先安装 Go 1.24+' >&2
+  echo '请先安装 Go 1.25+' >&2
   exit 1
 fi
 mysql_server="${MWS_MYSQLD:-}"

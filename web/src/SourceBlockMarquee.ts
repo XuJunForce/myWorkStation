@@ -40,7 +40,9 @@ function measureBlocks(view:EditorView,pane:HTMLElement):Candidate[]{
   const rect=(block.kind==='table'?element.querySelector(':scope > table')??element:element).getBoundingClientRect()
   // A wide table occupies the visible scrollport, including while its cells are horizontally scrolled.
   const scroller=block.kind==='table'?element.getBoundingClientRect():rect
-  const left=Math.max(rect.left,scroller.left)+x,right=Math.min(rect.right,scroller.right)+x
+  // A list row starts at the marker, while the paragraph starts after it.
+  const marker=block.list?element.closest('ul,ol')?.getBoundingClientRect().left:undefined
+  const left=(marker??Math.max(rect.left,scroller.left))+x,right=Math.min(rect.right,scroller.right)+x
   if(right>left&&rect.height>0)result.push({id:block.id,bounds:{left,right,top:rect.top+y,bottom:rect.bottom+y}})
  }
  return result
@@ -101,8 +103,11 @@ export const SourceBlockMarquee=Extension.create({name:'sourceBlockMarquee',addP
    if(!(target instanceof Element)||target.closest(controls))return
    const pane=view.dom.closest<HTMLElement>('.document-scroll')
    if(!pane?.contains(target)||(!pane.querySelector('.source-document')?.contains(target)&&target!==pane))return
-   const viewport=pane.getBoundingClientRect(),body=view.dom.getBoundingClientRect(),point={x:event.clientX,y:event.clientY}
-   if(point.x<viewport.left||point.x>=viewport.left+pane.clientWidth||point.y<Math.max(body.top,viewport.top)||point.y>=viewport.bottom)return
+   const viewport=pane.getBoundingClientRect(),point={x:event.clientX,y:event.clientY}
+   // The blank space alongside the author/date and before the first paragraph
+   // is a common starting point for a box selection. The title stays selectable.
+   const start=pane.querySelector('.document-header-zone .writing-doc-meta')??view.dom
+   if(point.x<viewport.left||point.x>=viewport.left+pane.clientWidth||point.y<Math.max(start.getBoundingClientRect().top,viewport.top)||point.y>=viewport.bottom)return
    if(!event.altKey&&!isBlankStart(view,target,point))return
    event.preventDefault();event.stopPropagation()
    gesture={pointer:event.pointerId,pane,origin:{x:point.x-viewport.left+pane.scrollLeft,y:point.y-viewport.top+pane.scrollTop},start:point,pointerAt:point,candidates:null,hits:null}
@@ -115,6 +120,9 @@ export const SourceBlockMarquee=Extension.create({name:'sourceBlockMarquee',addP
    if(g.hits===null){
     if(Math.hypot(event.clientX-g.start.x,event.clientY-g.start.y)<threshold)return
     g.hits=[]
+    event.preventDefault()
+    tick(win.performance.now())
+    return
    }
    event.preventDefault();schedule()
   }

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('metric explorer supports multi-step AND/OR filtering, multi-metric compare, and saved views', async ({ page, request }) => {
   await page.goto('/')
-  await page.getByRole('tab', { name: '数据监控', exact: true }).click()
+  await page.getByRole('link', { name: '数据监控', exact: true }).click()
 
   // Trigger a refresh so at least one sample exists in monitor-history
   await request.get('/api/monitor?force=1')

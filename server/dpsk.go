@@ -33,13 +33,17 @@ type DPSK struct {
 	updateRunner   dpskCommandRunner
 }
 
-func newDPSK(root string) *DPSK {
+func harnessRepo() string {
 	repo := os.Getenv("MWS_DPSK_REPO")
 	if repo == "" {
 		cwd, _ := os.Getwd()
 		repo = filepath.Join(cwd, ".tools", "services", "deepseek-harness")
 	}
-	d := &DPSK{state: "stopped", repo: repo, logPath: filepath.Join(root, "dpsk.log"), updatePath: filepath.Join(root, "dpsk-update.json")}
+	return repo
+}
+
+func newDPSK(root string) *DPSK {
+	d := &DPSK{state: "stopped", repo: harnessRepo(), logPath: filepath.Join(root, "dpsk.log"), updatePath: filepath.Join(root, "dpsk-update.json")}
 	d.loadUpdateState()
 	return d
 }

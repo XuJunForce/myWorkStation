@@ -1,13 +1,13 @@
 import {safeHTML} from './formats'
+import {feishuEmoji,restoreFeishuFormatting,restoreImageSize} from './feishuFormatting'
+import {restoreFeishuColumns} from './feishuColumns'
 import {importCalloutColor} from './calloutStyle'
 import type {EditorView} from '@tiptap/pm/view'
 
 const rootSelector = '[data-lark-html-role="root"]'
 const blockTags = 'address, article, aside, blockquote, div, figure, h1, h2, h3, h4, h5, h6, hr, img, ol, p, pre, section, table, ul'
-const calloutEmoji: Record<string, string> = {four_leaf_clover: '🍀', broken_heart: '💔'}
 const calloutSelector = '.zoneType-calloutBlock .callout-block, .callout-container > .callout-block, .callout-block[data-emoji-id]'
 const imageMark = 'feishuImageImport'
-
 export type FeishuImageSource = {url?: string; token?: string}
 type FeishuImage = {id: string; source: FeishuImageSource; alt: string; width: number | null; height: number | null}
 type FeishuImageResult = {image: FeishuImage; url: string | null}
@@ -57,11 +57,6 @@ function feishuURL(value: string | null) {
   return null
 }
 
-function imageDimension(image: HTMLImageElement, dimension: 'width' | 'height') {
-  const size = Number(image.getAttribute(dimension) || image.getAttribute(`data-${dimension}`) || image.getAttribute(`data-lark-image-${dimension}`))
-  return Number.isSafeInteger(size) && size > 0 ? size : null
-}
-
 function feishuImageSource(image: HTMLImageElement): FeishuImageSource {
   const src = feishuURL(image.getAttribute('src'))
   const dataSrc = feishuURL(image.getAttribute('data-src'))
@@ -76,11 +71,14 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
   template.innerHTML = html
   const page = template.content.querySelector(rootSelector)
   const root = page || template.content
-  const pictures = Array.from(root.querySelectorAll<HTMLImageElement>('img'))
   if (!page && !root.querySelector(`${calloutSelector}, [data-lark-record-format="docx/record"]`) &&
-      !pictures.some(image => { const source = feishuImageSource(image); return source.url || source.token })) return null
+      !Array.from(root.querySelectorAll<HTMLImageElement>('img')).some(image => { const source = feishuImageSource(image); return source.url || source.token })) return null
 
+  restoreFeishuColumns(template.content, root)
   for (const metadata of root.querySelectorAll('.lark-record-clipboard, [data-lark-record-data]')) metadata.remove()
+
+  restoreFeishuFormatting(root)
+  const pictures = Array.from(root.querySelectorAll<HTMLImageElement>('img'))
 
   // Feishu puts the local index in HTML and the complete section number in plain text.
   const headingNumbers = new Map<string, string[]>()
@@ -99,7 +97,11 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
     if (!heading?.matches('h1,h2,h3,h4,h5,h6')) continue
     const numbers = headingNumbers.get(heading.textContent?.trim() || '')
     const index = numbers?.findIndex(number => Number(number.replace(/\.$/, '').split('.').at(-1)) === list.start) ?? -1
-    heading.prepend((numbers && index >= 0 ? numbers.splice(index, 1)[0] : `${list.start}.`) + ' ')
+    // Keep the list marker distinct when flattening Feishu's numbered heading.
+    const marker = document.createElement('span')
+    marker.dataset.textColor = 'blue'
+    marker.textContent = numbers && index >= 0 ? numbers.splice(index, 1)[0] : `${list.start}.`
+    heading.prepend(marker, ' ')
     list.replaceWith(...item.childNodes)
   }
 
@@ -107,6 +109,10 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
     if (line.querySelector(`:scope > :is(${blockTags})`)) continue
     const paragraph = document.createElement('p')
     const emptyLine = !line.textContent?.trim() && line.children.length === 1 && line.firstElementChild?.matches('br')
+    for (const attr of ['data-block-color','data-block-bg','data-document-role']) {
+      if (line.hasAttribute(attr)) paragraph.setAttribute(attr, line.getAttribute(attr)!)
+    }
+    paragraph.style.textAlign = (line as HTMLElement).style.textAlign
     if (!emptyLine) paragraph.append(...line.childNodes)
     line.replaceWith(paragraph)
   }
@@ -116,7 +122,7 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
     const emoji = source.getAttribute('data-emoji-id') || container.getAttribute('data-emoji-id') || ''
     const callout = document.createElement('aside')
     callout.dataset.type = 'callout'
-    callout.dataset.emoji = calloutEmoji[emoji] || (/^\p{Extended_Pictographic}/u.test(emoji) ? emoji : '💡')
+    callout.dataset.emoji = feishuEmoji(emoji)
     const borderStyle = source.style.borderTopStyle || container.style.borderTopStyle
     const borderWidth = source.style.borderTopWidth || container.style.borderTopWidth
     const borderColor = borderStyle === 'none' || borderWidth === '0px' ? null : source.style.borderTopColor || container.style.borderTopColor
@@ -135,16 +141,17 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
   const images: FeishuImage[] = []
   const pageId = page?.getAttribute('data-page-id') || ''
   for (const image of pictures) {
+    const size = restoreImageSize(image)
     if (/^data:image\/(?:png|jpe?g|gif|webp|avif);base64,/i.test(image.getAttribute('src') || '')) continue
     const gallery = image.closest('.gallery')
     const source = feishuImageSource(image)
     const url = feishuURL(source.url || null)
-    const blockId = gallery?.className.match(/\bold-record-id-([a-z0-9]+)\b/i)?.[1]
+    const blockId = (gallery || image).className.match(/\bold-record-id-([a-z0-9]+)\b/i)?.[1]
     const href = url && /^[a-z0-9]+$/i.test(pageId) ? `${url.origin}/docx/${pageId}${blockId ? `#${blockId}` : ''}` : ''
     const paragraph = document.createElement('p')
     if (source.url || source.token) {
       const id = crypto.randomUUID()
-      images.push({id, source, alt: image.alt, width: imageDimension(image, 'width'), height: imageDimension(image, 'height')})
+      images.push({id, source, alt: image.alt, ...size})
       const link = document.createElement('a')
       link.setAttribute('href', href || '#')
       link.dataset.feishuImageImport = id
@@ -153,7 +160,7 @@ export function normalizeFeishuClipboardHTML(html: string, text: string) {
     } else {
       paragraph.textContent = image.alt || '飞书图片'
     }
-    if (gallery?.querySelectorAll('img').length === 1) gallery.replaceWith(paragraph)
+    if (gallery?.children.length === 1) gallery.replaceWith(paragraph)
     else if (image.parentElement?.matches('p')) image.replaceWith(...paragraph.childNodes)
     else image.replaceWith(paragraph)
   }

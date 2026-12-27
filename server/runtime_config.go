@@ -11,13 +11,13 @@ import (
 
 var runtimeEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func validateRuntimeConfig(ag Agent) error {
+func (h *AgentHub) validateRuntimeConfig(ag Agent) error {
 	switch ag.Runtime {
 	case "claude", "codex", "deepseek", "doubao", "hermes":
 	default:
 		return errors.New("此运行时尚未接入本机执行器")
 	}
-	c := runtimeCatalog(ag.Runtime)
+	c := h.runtimeCatalog(ag.Runtime)
 	if ag.Reasoning != "" {
 		valid := c.CustomReasoning && len(ag.Reasoning) <= 32 && runtimeEnvName.MatchString(ag.Reasoning)
 		for _, level := range modelReasoning(c, ag.Model) {

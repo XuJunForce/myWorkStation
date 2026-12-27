@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import {WorkbenchButton} from './Workbench'
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Activity,
@@ -283,8 +284,31 @@ export function MonitorView({
   const [newWidth, setNewWidth] = useState('')
   const [newHeight, setNewHeight] = useState('')
 
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const canvasVisible = Boolean(board) && displayMode === 'canvas'
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current
+    const grid = gridRef.current
+    const frame = grid?.parentElement
+    if (!canvasVisible || !scroll || !grid || !frame) return
+
+    // Keep layout in board pixels. Only the scaled bounds should contribute to scrolling.
+    const fit = () => {
+      if (!grid.offsetWidth) return
+      const scale = frame.clientWidth / grid.offsetWidth
+      grid.style.transform = `scale(${scale})`
+      frame.style.height = `${grid.offsetHeight * scale}px`
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(scroll)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [canvasVisible])
+
   // Card drag reordering states
-  const gridRef = useRef<HTMLDivElement | null>(null)
   const [orderedIds, setOrderedIds] = useState<string[]>([])
   const orderedIdsRef = useRef<string[]>([])
   orderedIdsRef.current = orderedIds
@@ -363,6 +387,7 @@ export function MonitorView({
   if (!board) {
     return (
       <div className="monitor-page">
+        <WorkbenchButton />
         <div className="loading">正在载入数据监控画板…</div>
       </div>
     )
@@ -488,26 +513,15 @@ export function MonitorView({
     e.preventDefault()
     e.stopPropagation()
 
-    const cardEl = document.querySelector<HTMLElement>(`[data-widget-id="${widget.id}"]`)
-    const rect = cardEl?.getBoundingClientRect()
+    const cardEl = e.currentTarget.closest<HTMLElement>('.monitor-widget-card')
+    const grid = gridRef.current
+    if (!cardEl || !grid) return
+    const scale = grid.getBoundingClientRect().width / grid.offsetWidth
+    if (!scale) return
 
-    const existingW =
-      localSizes[widget.id]?.width ??
-      (widget.meta?.width
-        ? parseInt(widget.meta.width, 10)
-        : widget.meta?.customW
-        ? parseInt(widget.meta.customW, 10)
-        : undefined)
-    const existingH =
-      localSizes[widget.id]?.height ??
-      (widget.meta?.height
-        ? parseInt(widget.meta.height, 10)
-        : widget.meta?.customH
-        ? parseInt(widget.meta.customH, 10)
-        : undefined)
-
-    const startW = clampWidth(existingW ?? (rect ? rect.width : 380))
-    const startH = clampHeight(existingH ?? (rect ? rect.height : 220))
+    // offsetWidth/Height are the unscaled dimensions, including for auto-sized cards.
+    const startW = cardEl.offsetWidth
+    const startH = cardEl.offsetHeight
     const startX = e.clientX
     const startY = e.clientY
 
@@ -519,40 +533,17 @@ export function MonitorView({
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       wasDraggingRef.current = true
-      const dx = moveEvent.clientX - startX
-      const dy = moveEvent.clientY - startY
-      let nextW = latestW
-      let nextH = latestH
+      const dx = (moveEvent.clientX - startX) / scale
+      const dy = (moveEvent.clientY - startY) / scale
+      if (direction !== 's') latestW = clampWidth(startW + dx)
+      if (direction !== 'e') latestH = clampHeight(startH + dy)
 
-      if (direction === 'e' || direction === 'se') {
-        nextW = clampWidth(startW + dx)
+      setResizingDims({ width: latestW, height: latestH })
+      const size = {
+        ...(direction !== 's' && { width: latestW }),
+        ...(direction !== 'e' && { height: latestH })
       }
-      if (direction === 's' || direction === 'se') {
-        nextH = clampHeight(startH + dy)
-      }
-
-      latestW = nextW
-      latestH = nextH
-
-      if (cardEl) {
-        if (direction === 'e' || direction === 'se') {
-          cardEl.style.width = `${nextW}px`
-          cardEl.style.flex = '0 0 auto'
-        }
-        if (direction === 's' || direction === 'se') {
-          cardEl.style.height = `${nextH}px`
-          cardEl.style.minHeight = `${nextH}px`
-        }
-      }
-
-      setResizingDims({ width: nextW, height: nextH })
-      setLocalSizes(prev => ({
-        ...prev,
-        [widget.id]: {
-          width: direction === 's' ? prev[widget.id]?.width ?? startW : nextW,
-          height: direction === 'e' ? prev[widget.id]?.height ?? startH : nextH
-        }
-      }))
+      setLocalSizes(prev => ({ ...prev, [widget.id]: { ...prev[widget.id], ...size } }))
     }
 
     const onMouseUp = async () => {
@@ -564,17 +555,7 @@ export function MonitorView({
         wasDraggingRef.current = false
       }, 120)
 
-      if (cardEl) {
-        if (direction === 'e' || direction === 'se') {
-          cardEl.style.width = `${latestW}px`
-          cardEl.style.flex = '0 0 auto'
-        }
-        if (direction === 's' || direction === 'se') {
-          cardEl.style.height = `${latestH}px`
-          cardEl.style.minHeight = `${latestH}px`
-        }
-      }
-
+      if (latestW === startW && latestH === startH) return
       const metaPatch: Record<string, string> = {}
       if (direction === 'e' || direction === 'se') {
         metaPatch.width = String(latestW)
@@ -768,6 +749,7 @@ export function MonitorView({
     <div className="monitor-page" data-testid="monitor-view">
       <header className="monitor-header">
         <div className="monitor-header-left">
+          <WorkbenchButton />
           <button
             type="button"
             className="widget-icon-btn"
@@ -1001,12 +983,13 @@ export function MonitorView({
       </div>
 
       {/* Main Canvas or Table */}
-      <div className="monitor-canvas-scroll">
+      <div className="monitor-canvas-scroll" ref={scrollRef}>
         <div className="monitor-canvas-inner">
           {!board.widgets.length && <p role="status">暂无监控项。点击「新增监控项」配置第一个信源。</p>}
           {displayMode === 'canvas' ? (
             <>
-              <div className="monitor-widgets-grid" ref={gridRef}>
+              <div className="monitor-grid-frame">
+                <div className="monitor-widgets-grid" ref={gridRef}>
               {shownWidgets.map(w => {
                 const ratio = Math.max(
                   0,
@@ -1213,7 +1196,8 @@ export function MonitorView({
                   </article>
                 )
               })}
-            </div>
+                </div>
+              </div>
             {draggingCard && (
               <div
                 className="monitor-widget-drag-ghost"
@@ -1507,7 +1491,7 @@ export function MonitorView({
             <div className="monitor-modal-tip-card">
               <div className="monitor-modal-tip-text">
                 <SlidersHorizontal size={14} />
-                <span>在画板上可直接拖动卡片右下角缩放大小，支持自由布局与自适应流式排版。</span>
+                <span>拖动卡片右下角可调整尺寸。窗口大小变化时，画板等比缩放，卡片位置保持不变。</span>
               </div>
               {(editingWidget.meta?.width || editingWidget.meta?.height || editingWidget.meta?.customW || editingWidget.meta?.customH) && (
                 <button
@@ -1751,7 +1735,7 @@ export function MonitorView({
             <div className="monitor-modal-tip-card">
               <div className="monitor-modal-tip-text">
                 <SlidersHorizontal size={14} />
-                <span>新建卡片将以自适应布局呈现，在画板中可直接拖动右下角调整大小。</span>
+                <span>尺寸留空时使用默认大小。画板会随窗口等比缩放，拖动卡片右下角可调整尺寸。</span>
               </div>
             </div>
 

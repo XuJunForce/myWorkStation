@@ -31,7 +31,12 @@ type Knowledge struct {
 	mu                                                sync.Mutex
 	operation                                         sync.Mutex
 	inFlight                                          map[string]bool
-	imageOCR                                          map[string]string
+	imageIndex                                        map[string]knowledgeImageIndex
+	imageSync                                         chan struct{}
+	imageCancel                                       context.CancelFunc
+	imageDone                                         chan struct{}
+	imageProgress                                     knowledgeImageProgress
+	lastQuery                                         time.Time
 	scanItems                                         map[string]Item
 	scanVersion                                       uint64
 	documentChanged                                   chan struct{}
@@ -102,6 +107,8 @@ func newKnowledge(root string) (*Knowledge, error) {
 	}
 	k.inFlight = map[string]bool{}
 	k.documentChanged = make(chan struct{}, 1)
+	k.imageSync = make(chan struct{}, 1)
+	k.imageIndex = make(map[string]knowledgeImageIndex)
 	if k.disk.Documents == nil {
 		k.disk.Documents = map[string]knowledgeDoc{}
 	}
@@ -359,8 +366,15 @@ func (k *Knowledge) shutdown() {
 	}
 	cmd := k.cmd
 	done := k.done
+	if k.imageCancel != nil {
+		k.imageCancel()
+	}
+	imageDone := k.imageDone
 	secret := k.bridgeSecret()
 	k.mu.Unlock()
+	if imageDone != nil {
+		<-imageDone
+	}
 	if cmd != nil && cmd.Process != nil {
 		// Release the owned terminal and its CLI children before uvicorn waits
 		// for long indexing requests; forced WebUI exit must not orphan them.
@@ -598,7 +612,7 @@ func (a *App) knowledgeStatus(w http.ResponseWriter, r *http.Request) {
 	if modelErr != nil {
 		message = modelErr.Error()
 	}
-	reply(w, 200, map[string]any{"state": state, "url": k.baseURL, "embeddingModel": k.embedding, "embeddingReady": containsModel(models, k.embedding), "models": models, "ollamaError": message, "total": len(items), "indexed": indexed, "pending": len(items) - indexed, "syncing": k.running, "progress": k.progress, "error": firstNonEmpty(k.lastError, k.processError), "autoSync": k.disk.AutoSync, "logPath": filepath.Join(k.root, "openwebui.log")})
+	reply(w, 200, map[string]any{"state": state, "url": k.baseURL, "embeddingModel": k.embedding, "embeddingReady": containsModel(models, k.embedding), "models": models, "ollamaError": message, "total": len(items), "indexed": indexed, "pending": len(items) - indexed, "syncing": k.running, "progress": k.progress, "error": firstNonEmpty(k.lastError, k.processError), "autoSync": k.disk.AutoSync, "logPath": filepath.Join(k.root, "openwebui.log"), "images": k.imageProgress})
 }
 func (a *App) knowledgeSync(w http.ResponseWriter, r *http.Request) {
 	if !a.knowledge.queueSync(a) {
@@ -656,6 +670,12 @@ func (k *Knowledge) queueScan(a *App, onlyChanged bool) bool {
 			}
 			k.running = false
 			k.syncCancel = nil
+			if ctx.Err() == nil {
+				select {
+				case k.imageSync <- struct{}{}:
+				default:
+				}
+			}
 			if err != nil {
 				k.lastError = err.Error()
 				k.progress = "同步未完成"
@@ -676,6 +696,13 @@ const knowledgeChangeDelay = time.Second
 const knowledgeIndexTimeout = 20 * time.Minute
 
 func (k *Knowledge) run(ctx context.Context, a *App) {
+	imageCtx, cancel := context.WithCancel(ctx)
+	k.mu.Lock()
+	k.imageCancel = cancel
+	k.imageDone = make(chan struct{})
+	k.mu.Unlock()
+	go k.runImageIndex(imageCtx, a)
+	defer cancel()
 	// Start the local service without requiring a control panel. Retry startup
 	// briefly; document reconciliation itself runs once at startup, then every 15m.
 	if _, _, err := k.startProcess(ctx); err != nil {
@@ -1054,10 +1081,15 @@ func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeS
 	}
 	k.mu.Lock()
 	kid := k.disk.KnowledgeID
+	k.lastQuery = time.Now()
+	ocr := make(map[string]string, len(k.imageIndex))
 	records := map[string]knowledgeDoc{}
 	for aid, doc := range k.disk.Documents {
 		if !k.inFlight[aid] {
 			records[aid] = doc
+			if index, ok := k.imageIndex[aid]; ok && index.Hash == doc.Hash {
+				ocr[aid] = index.Text
+			}
 		}
 	}
 	k.mu.Unlock()
@@ -1075,14 +1107,23 @@ func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeS
 		Documents [][]string         `json:"documents"`
 		Metadatas [][]map[string]any `json:"metadatas"`
 	}
+	terms := parseKnowledgeTerms(query)
+	items := a.knowledgeItems()
+	lexical := make(chan []knowledgeKeywordHit, 1)
+	go func() { lexical <- terms.find(items, ocr) }()
+	if len(terms.aliases) != 0 {
+		query += " " + strings.Join(terms.aliases[:min(3, len(terms.aliases))], " ")
+	}
 	if err = k.request(ctx, "POST", "/api/v1/retrieval/query/collection", map[string]any{"collection_names": []string{kid}, "query": query, "k": 12, "hybrid": false}, &out); err != nil {
 		return nil, err
 	}
-	items := a.knowledgeItems()
+	hits := <-lexical
+	currentItems := a.knowledgeItems()
 	k.mu.Lock()
 	for aid, doc := range records {
 		current, ok := k.disk.Documents[aid]
-		if !ok || k.inFlight[aid] || current != doc {
+		item, live := currentItems[aid]
+		if !ok || k.inFlight[aid] || current != doc || !live || !sameKnowledgeContent(items[aid], item) {
 			delete(records, aid)
 		}
 	}
@@ -1119,13 +1160,10 @@ func (a *App) knowledgeRetrieve(ctx context.Context, query string) ([]knowledgeS
 			if content = knowledgeSnippet(content, firstNonEmpty(owners[fid], aid)); strings.TrimSpace(content) == "" {
 				continue
 			}
-			sources = append(sources, knowledgeSource{Hash: knowledgeHash(item), ArticleID: item.ID, Title: firstNonEmpty(item.Title, "未命名文档"), Content: content, URL: "/writing/articles/" + item.ID})
-			if len(sources) >= 6 {
-				return sources, nil
-			}
+			sources = append(sources, knowledgeSource{ArticleID: item.ID, Content: content})
 		}
 	}
-	return sources, nil
+	return mergeKnowledgeResults(items, byFile, sources, hits, ocr), nil
 }
 func (a *App) knowledgeQuery(w http.ResponseWriter, r *http.Request) {
 	var form struct {

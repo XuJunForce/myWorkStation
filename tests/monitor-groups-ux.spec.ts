@@ -4,8 +4,8 @@ test.describe('Monitor Groups UX & Drag-to-Switch-Group', () => {
   test('inline add group: blur with empty cancels; blur with value creates group directly', async ({ page }) => {
     await page.goto('/')
 
-    // Navigate to Data Monitoring via ActivityBar
-    await page.getByRole('tab', { name: '数据监控', exact: true }).click()
+    // Navigate to Data Monitoring via the workbench
+    await page.getByRole('link', { name: '数据监控', exact: true }).click()
     await expect(page.getByTestId('monitor-view')).toBeVisible()
 
     // 1. Verify inline add tab is embedded in the tabs bar
@@ -37,7 +37,7 @@ test.describe('Monitor Groups UX & Drag-to-Switch-Group', () => {
 
   test('group tabs and sidebar provide ... more button with delete option and integrated pill style', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('tab', { name: '数据监控', exact: true }).click()
+    await page.getByRole('link', { name: '数据监控', exact: true }).click()
     await expect(page.getByTestId('monitor-view')).toBeVisible()
 
     // 1. Verify sidebar group nav row is an integrated pill (host info row is active)
@@ -89,7 +89,7 @@ test.describe('Monitor Groups UX & Drag-to-Switch-Group', () => {
 
   test('sidebar metric quick list collapses by group and supports drag to switch group', async ({ page, request }) => {
     await page.goto('/')
-    await page.getByRole('tab', { name: '数据监控', exact: true }).click()
+    await page.getByRole('link', { name: '数据监控', exact: true }).click()
     await expect(page.getByTestId('monitor-sidebar')).toBeVisible()
 
     // Verify metric quick list sections by group exist

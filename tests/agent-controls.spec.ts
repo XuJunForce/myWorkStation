@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { useComputerLayout } from './fixtures/agent-layout'
+
+test.beforeEach(useComputerLayout)
 
 for (const appearance of ['light', 'dark'] as const) {
   test(`pause, correct and recall a task in ${appearance} mode`, async ({ page }) => {

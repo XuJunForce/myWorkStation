@@ -48,6 +48,23 @@ class FakeClient:
         return self.response
 
 class AdapterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_text_search_skips_original_images(self):
+        query = '从我的知识库中找一下我的工作总结'
+        form = {'model': 'agent:workstation-local:codex:test', 'user_message': {'content': query}}
+        post = AsyncMock(return_value=types.SimpleNamespace(is_success=True, json=lambda: {'sources': []}))
+        with patch.object(module.httpx, 'AsyncClient', FakeClient), patch.object(FakeClient, 'post', post):
+            messages = await self.call('/api/chat/completions', form, [(b'authorization', b'Bearer test')])
+        self.assertEqual(post.await_args.kwargs['json'], {'query': query, 'listImages': False})
+        rewritten = json.loads(messages[-1]['body'])
+        self.assertFalse(any('本轮没有召回' in message['content'] for message in rewritten['messages']))
+
+    def test_visual_intent_and_explicit_text_preference(self):
+        for query in ['呈现一下系统架构图', 'UI 怎么设计', '这篇文章有哪些图片', 'show the screenshot', '解释第二张图', '看看附图']:
+            self.assertTrue(module.needs_article_images(query, {}), query)
+        self.assertTrue(module.needs_article_images('对比一下', {'files': [{'type': 'image'}]}))
+        for query in ['帮我找会议纪要', '介绍一下 GitHub Actions 的 build', '只要文字，描述 UI 布局', '介绍界面，不要附图']:
+            self.assertFalse(module.needs_article_images(query, {}), query)
+
     def test_tickets_expire_and_cannot_be_replayed(self):
         adapter=module.WorkstationApp(fake_upstream)
         valid=ticket()
@@ -90,6 +107,8 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rewritten['params'],form['params'])
         systems=[entry['content'] for entry in rewritten['messages'] if entry['role']=='system']
         self.assertTrue(any('已检索的稳定资料' in entry and '/writing/articles/a1' in entry for entry in systems))
+        self.assertTrue(any('[完整文章标题](文章URL)' in entry and '句末或段末标点后附 [编号](文章URL)' in entry for entry in systems))
+        self.assertTrue(any('知识库里最匹配的是[完整文章标题](文章URL)。' in entry for entry in systems))
         self.assertIn('用户原有规则',systems)
 
     async def test_saved_chats_retrieve_current_turn_separately_from_messages(self):
@@ -350,7 +369,8 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         script=await self.call('/workstation/citations.js')
         self.assertNotIn(b'__MWS_WORKSTATION_ORIGIN__',script[-1]['body'])
         styles=await self.call('/workstation/citations.css')
-        self.assertIn(b'.mws-kb-card',styles[-1]['body'])
+        self.assertIn(b'.mws-kb-article',styles[-1]['body'])
+        self.assertIn(b'.mws-kb-reference',styles[-1]['body'])
         self.assertNotIn(b'fieldset',styles[-1]['body'])
 
     async def test_cached_upstream_html_is_revalidated_with_current_bridges(self):
